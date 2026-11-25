@@ -1,0 +1,19 @@
+{
+  "name": "cartographie-ssa-backend",
+  "version": "0.1.0",
+  "description": "Proxy backend pour la cartographie applicative et technique SSA - relaie les requetes vers l'API OMEGA (CMDB).",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "undici": "^6.19.8"
+  }
+}

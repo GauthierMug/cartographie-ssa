@@ -1,0 +1,56 @@
+import 'dotenv/config';
+
+/**
+ * Lecture et validation de la configuration depuis les variables d'environnement.
+ * Toute valeur sensible (identifiants, URL OMEGA) provient du fichier .env et
+ * n'est JAMAIS exposee au frontend.
+ */
+
+function required(name) {
+  const value = process.env[name];
+  if (!value || value.trim() === '') {
+    throw new Error(
+      `Variable d'environnement manquante : ${name}. ` +
+        `Copiez backend/.env.example vers backend/.env et renseignez-la.`
+    );
+  }
+  return value.trim();
+}
+
+function optional(name, fallback = '') {
+  const value = process.env[name];
+  return value === undefined ? fallback : value.trim();
+}
+
+// Mode mock : sert un jeu de donnees fictif au lieu d'appeler OMEGA.
+// En mode mock, les identifiants et l'URL OMEGA ne sont pas requis.
+const mock = optional('OMEGA_MOCK', 'false').toLowerCase() === 'true';
+
+// Hors mode mock, ces variables sont obligatoires ; en mock elles sont facultatives.
+const omegaRequired = mock ? optional : required;
+
+const baseUrl = (omegaRequired('OMEGA_BASE_URL') || 'https://omega.mock').replace(/\/+$/, '');
+const account = omegaRequired('OMEGA_ACCOUNT') || '000000';
+
+export const config = {
+  // --- OMEGA ---
+  omega: {
+    baseUrl,
+    account,
+    username: omegaRequired('OMEGA_USERNAME'),
+    password: omegaRequired('OMEGA_PASSWORD'),
+    insecureTls: optional('OMEGA_INSECURE_TLS', 'false').toLowerCase() === 'true',
+    mock,
+    // Racine commune des appels assets : {baseUrl}/api/v1/{account}
+    apiRoot: `${baseUrl}/api/v1/${account}`,
+  },
+
+  // --- Serveur HTTP ---
+  port: Number(optional('PORT', '3001')),
+
+  // --- CORS ---
+  corsOrigins: optional('CORS_ORIGINS', '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
+};

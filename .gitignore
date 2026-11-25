@@ -1,0 +1,15 @@
+# Dependances
+node_modules/
+
+# Secrets et configuration locale : ne jamais versionner
+.env
+.env.*
+!.env.example
+
+# Journaux et fichiers temporaires
+*.log
+npm-debug.log*
+
+# Divers systeme / editeur
+.DS_Store
+Thumbs.db

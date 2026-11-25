@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cartographie SSA — Vue orientée SI</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="header-etat">
+  <div class="header-etat-inner">
+    <div class="header-etat-logo">
+      <img src="logo-ssa.svg" alt="Service de santé des armées" onerror="this.style.display='none'">
+    </div>
+    <div class="header-etat-center">
+      <h1>Cartographie applicative &amp; technique - SSA</h1>
+      <div class="header-etat-sync">
+        <span class="header-etat-sync-dot" aria-hidden="true"></span>
+        Synchronisation avec la CMDB OMEGA en direct
+      </div>
+    </div>
+    <div class="header-etat-spacer" aria-hidden="true"></div>
+  </div>
+</header>
+<main>
+  <div class="layout">
+  <div class="view-toggle" id="view-toggle" role="tablist" aria-label="Mode de navigation">
+    <button type="button" class="view-toggle-btn on" id="toggle-loc" role="tab" aria-selected="true">Par localisation</button>
+    <button type="button" class="view-toggle-btn" id="toggle-si" role="tab" aria-selected="false">Par SI</button>
+  </div>
+  <section class="mapbox" id="mapbox">
+    <div class="section-title">Sélectionnez un établissement sur la carte</div>
+    <svg id="map" viewBox="0 0 628 615" role="group" aria-label="Carte de France des HIA">
+      <g id="pins"></g>
+    </svg>
+  </section>
+  <section class="si-home" id="si-home" hidden>
+    <div class="section-title">Sélectionnez un système d'information</div>
+    <div id="si-home-content"><div class="empty">⏳ Chargement…</div></div>
+  </section>
+  <div class="panel" id="panel">
+    <div id="panel-body">
+      <button class="back" id="back">← Retour à la carte</button>
+      <h4 id="si-title"></h4>
+      <p class="sub" id="si-sub"></p>
+      <nav class="breadcrumb" id="si-breadcrumb" aria-label="Fil d'Ariane"></nav>
+      <div id="si-content"></div>
+    </div>
+  </div>
+  </div>
+</main>
+<footer>
+  <span>Source de données : CMDB OMEGA (via backend proxy)</span>
+  <span>Vue orientée SI — établissement → cluster → SI → VM</span>
+</footer>
+<script type="module" src="app-si.js"></script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+import express from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { config } from './config.js';
+import { assetsRouter } from './routes/assets.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Racine du frontend : dossier « files/ » (deux niveaux au-dessus de src/).
+const FRONTEND_DIR = path.resolve(__dirname, '..', '..');
+
+const app = express();
+
+// --- CORS (optionnel) ------------------------------------------------------
+// Utile uniquement si le frontend est servi depuis une autre origine que le
+// backend. En dev, on peut servir le front statique depuis ce meme serveur.
+if (config.corsOrigins.length > 0) {
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && config.corsOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    }
+    if (req.method === 'OPTIONS') {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
+}
+
+// --- Sonde de sante --------------------------------------------------------
+app.get('/health', (_req, res) => {
+  res.json({ status: 'ok', uptime: process.uptime() });
+});
+
+// --- API -------------------------------------------------------------------
+app.use('/api/assets', assetsRouter);
+
+// --- Frontend statique -----------------------------------------------------
+// Sert UNIQUEMENT les fichiers front autorises du dossier files/.
+// On liste explicitement les fichiers servis pour ne JAMAIS exposer le dossier
+// backend/ (et donc .env, node_modules, le code serveur). Permet aussi de
+// charger les modules ES via HTTP (le protocole file:// les bloque) sans CORS.
+const STATIC_WHITELIST = new Set([
+  '/',
+  '/index.html',
+  '/index-si.html',
+  '/style.css',
+  '/api.js',
+  '/assets-model.js',
+  '/map.js',
+  '/app.js',
+  '/app-si.js',
+  '/logo-ssa.png',
+  '/logo-ssa.svg',
+]);
+
+app.get(/^\/[^/]*$/, (req, res, next) => {
+  if (!STATIC_WHITELIST.has(req.path)) return next();
+  const file = req.path === '/' ? 'index-si.html' : req.path.slice(1);
+  res.sendFile(path.join(FRONTEND_DIR, file));
+});
+
+// --- 404 pour les routes API inconnues ------------------------------------
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'Route API introuvable.' });
+});
+
+// --- Gestion centralisee des erreurs --------------------------------------
+// eslint-disable-next-line no-unused-vars
+app.use((err, _req, res, _next) => {
+  // eslint-disable-next-line no-console
+  console.error('[erreur]', err.message);
+  const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 502;
+  res.status(status).json({
+    error: "Erreur lors de l'appel a l'API OMEGA.",
+    detail: err.message,
+  });
+});
+
+app.listen(config.port, () => {
+  // eslint-disable-next-line no-console
+  console.log(`Backend proxy OMEGA a l'ecoute sur http://localhost:${config.port}`);
+  // eslint-disable-next-line no-console
+  console.log(`  API OMEGA cible : ${config.omega.apiRoot}`);
+});

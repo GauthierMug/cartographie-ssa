@@ -1,0 +1,1070 @@
+/* ===========================================================================
+ * app-si.js — Frontend « Vue orientee SI » (parcours user-friendly).
+ *
+ * Nouveau flux (le SI d'abord, puis l'infrastructure) :
+ *   1. Clic sur un etablissement (carte)
+ *   2. -> liste des SI presents sur le HIA
+ *   3. Clic sur un SI
+ *   4. -> le(s) cluster(s) qui portent ce SI + leurs informations
+ *        (plusieurs possibles : production / qualification / test...)
+ *   5. Clic sur un cluster
+ *   6. -> les VMs de CE cluster qui portent CE SI (intersection) + detail
+ *
+ * Le modele de donnees OMEGA va Cluster -> VM -> SI. Pour partir du SI il faut
+ * connaitre toute la structure du HIA : on charge donc tout l'arbre du HIA
+ * A L'OUVERTURE (modele eager) et on indexe les correspondances
+ * SI -> clusters -> VMs en memoire. Les etapes suivantes sont alors exactes
+ * et instantanees, sans appel « parents » (non disponible cote OMEGA).
+ * ======================================================================== */
+
+import * as api from './api.js';
+import { HIA, renderPins, setActivePin } from './map.js';
+import { toDisplayModel, typeLabel, departmentPath, esc } from './assets-model.js';
+
+// --- Etat ------------------------------------------------------------------
+let clustersCache = null; // liste brute des clusters (tous HIA), chargee une fois
+let currentController = null;
+
+// Mode de navigation : 'loc' (par localisation, carte) ou 'si' (par SI).
+let viewMode = 'loc';
+
+/**
+ * Arbre global (tous sites), construit une fois pour la vue par SI :
+ *   globalTree = {
+ *     sites:    Map<dept, { key, name }>  // non utilise directement ici
+ *     clusters: Map<clusterId, { id, name, record, hia }>,
+ *     vms:      Map<vmId, { id, name, clusterIds:Set, siIds:Set }>,
+ *     sis:      Map<siId, { id, name,
+ *                           // par HIA : HIA -> clusterId -> Set<vmId>
+ *                           hias: Map<hiaKey, { hia, clusters: Map<clusterId, Set<vmId>> }> }>,
+ *   }
+ */
+let globalTree = null;
+
+/**
+ * Arbre indexe du HIA courant, construit a l'ouverture :
+ *   hiaTree = {
+ *     clusters: Map<clusterId, { id, name, record }>,
+ *     vms:      Map<vmId,      { id, name, clusterIds:Set, siIds:Set }>,
+ *     sis:      Map<siId,      { id, name,
+ *                                clusters: Map<clusterId, Set<vmId>> }>,
+ *   }
+ * Pour un SI : sis.get(id).clusters donne les clusters qui le portent, et pour
+ * chacun l'ensemble des VMs (de ce cluster) qui font tourner ce SI.
+ */
+let hiaTree = null;
+
+const $ = (id) => document.getElementById(id);
+
+function showPanel() {
+  $('panel').classList.add('show');
+  $('mapbox').hidden = true;
+  $('si-home').hidden = true;
+  window.scrollTo({ top: 0 });
+}
+
+/** Revient a l'accueil du mode courant (carte ou liste des SI). */
+function showHome() {
+  $('panel').classList.remove('show');
+  setActivePin(-1);
+  if (currentController) currentController.abort();
+  if (overviewResizeHandler) {
+    window.removeEventListener('resize', overviewResizeHandler);
+    overviewResizeHandler = null;
+  }
+  if (viewMode === 'si') {
+    $('mapbox').hidden = true;
+    $('si-home').hidden = false;
+  } else {
+    $('mapbox').hidden = false;
+    $('si-home').hidden = true;
+  }
+  window.scrollTo({ top: 0 });
+}
+// Conserve le nom showMap utilise ailleurs (bouton « Retour »).
+const showMap = showHome;
+
+function setBreadcrumb(parts) {
+  const el = $('si-breadcrumb');
+  // Au niveau racine (un seul element = le HIA), le fil d'Ariane ferait doublon
+  // avec le titre de l'en-tete : on ne l'affiche qu'a partir de 2 niveaux.
+  if (parts.length < 2) {
+    el.innerHTML = '';
+    return;
+  }
+  el.innerHTML = parts
+    .map((p, i) =>
+      p.onClick
+        ? `<button class="crumb" data-crumb="${i}">${esc(p.label)}</button>`
+        : `<span class="crumb-current">${esc(p.label)}</span>`
+    )
+    .join('<span class="crumb-sep"> › </span>');
+  el.querySelectorAll('[data-crumb]').forEach((b) => {
+    b.addEventListener('click', parts[+b.dataset.crumb].onClick);
+  });
+}
+
+function renderLoading(msg) {
+  $('si-content').innerHTML = `<div class="empty">⏳ ${esc(msg)}</div>`;
+}
+function renderError(err) {
+  const detail = err?.detail ? `<br><small>${esc(err.detail)}</small>` : '';
+  $('si-content').innerHTML =
+    `<div class="empty">⚠️ ${esc(err?.message || 'Erreur inattendue.')}${detail}</div>`;
+}
+
+function fieldsToRows(fields) {
+  return fields
+    .map((f) => `<div class="row"><span>${esc(f.label)}</span><b>${esc(f.value ?? '—')}</b></div>`)
+    .join('');
+}
+
+// --- Chargement eager de l'arbre du HIA + indexation ----------------------
+
+/**
+ * Charge tout l'arbre du HIA (clusters -> VMs -> SI) et construit hiaTree.
+ * @param {object} hia HIA selectionne.
+ * @param {AbortSignal} signal
+ */
+async function loadHiaTree(hia, signal) {
+  if (!clustersCache) {
+    const data = await api.getClusters({ signal });
+    clustersCache = data.records || [];
+  }
+  const needle = hia.dept.toLowerCase();
+  const clusterRecords = clustersCache.filter((c) =>
+    (departmentPath(c) || '').toLowerCase().includes(needle)
+  );
+
+  const clusters = new Map();
+  const vms = new Map();
+  const sis = new Map();
+
+  // Clusters -> VMs.
+  for (const c of clusterRecords) {
+    const cid = c.ASSET_ID;
+    clusters.set(cid, {
+      id: cid,
+      name: c.NETWORK_IDENTIFIER || `Cluster ${cid}`,
+      record: c,
+    });
+    const vmRes = await api.getAssetChildren(cid, { signal });
+    for (const v of vmRes.children || []) {
+      const vid = v.childId;
+      if (!vid) continue;
+      if (!vms.has(vid)) {
+        vms.set(vid, {
+          id: vid,
+          name: v.networkIdentifier || v.assetTag || `VM ${vid}`,
+          clusterIds: new Set(),
+          siIds: new Set(),
+        });
+      }
+      vms.get(vid).clusterIds.add(cid);
+    }
+  }
+
+  // VMs -> SI (en parallele).
+  const vmList = [...vms.values()];
+  const siLevels = await Promise.all(
+    vmList.map((vm) => api.getAssetChildren(vm.id, { signal }).then((res) => ({ vm, res })))
+  );
+  siLevels.forEach(({ vm, res }) => {
+    (res.children || []).forEach((s) => {
+      const sid = s.childId;
+      if (!sid) return;
+      vm.siIds.add(sid);
+      if (!sis.has(sid)) {
+        sis.set(sid, {
+          id: sid,
+          name: s.networkIdentifier || s.assetTag || `SI ${sid}`,
+          clusters: new Map(), // clusterId -> Set<vmId>
+        });
+      }
+      // Pour ce SI, rattache la VM a chacun des clusters de la VM.
+      const siEntry = sis.get(sid);
+      vm.clusterIds.forEach((cid) => {
+        if (!siEntry.clusters.has(cid)) siEntry.clusters.set(cid, new Set());
+        siEntry.clusters.get(cid).add(vm.id);
+      });
+    });
+  });
+
+  return { clusters, vms, sis };
+}
+
+// --- Etape 2 : liste des SI du HIA ----------------------------------------
+async function openHia(hia, index) {
+  if (currentController) currentController.abort();
+  currentController = new AbortController();
+  const { signal } = currentController;
+
+  setActivePin(index);
+  showPanel();
+  $('si-title').textContent = hia.name;
+  $('si-sub').textContent = `${hia.city} — systèmes d'information (source OMEGA)`;
+  setBreadcrumb([{ label: hia.name }]);
+  renderLoading("Chargement des systèmes d'information…");
+
+  try {
+    hiaTree = await loadHiaTree(hia, signal);
+    const siList = [...hiaTree.sis.values()];
+
+    const overviewBtn = siList.length
+      ? `<button type="button" class="overview-btn" id="overview-btn">▦ Voir toutes les chaînes d'hébergement</button>`
+      : '';
+    const lis = siList
+      .map(
+        (s, k) =>
+          `<li data-k="${k}"><span class="dot metier"></span>${esc(s.name)}</li>`
+      )
+      .join('');
+
+    $('si-content').innerHTML = siList.length
+      ? overviewBtn +
+        `<div class="section-title">Systèmes d'information</div>` +
+        `<ul class="si-list" id="si-list">${lis}</ul>`
+      : `<div class="empty">Aucun système d'information rattaché à cet établissement dans OMEGA.</div>`;
+
+    if (siList.length) {
+      $('si-list')
+        .querySelectorAll('li')
+        .forEach((li) =>
+          li.addEventListener('click', () => openSi(hia, siList[+li.dataset.k]))
+        );
+      $('overview-btn').addEventListener('click', () => openOverview(hia));
+    }
+  } catch (err) {
+    if (err?.name !== 'AbortError') renderError(err);
+  }
+}
+
+// --- Etape 4 : cluster(s) qui portent le SI -------------------------------
+async function openSi(hia, siEntry) {
+  if (currentController) currentController.abort();
+  currentController = new AbortController();
+  const { signal } = currentController;
+
+  setBreadcrumb([
+    { label: hia.name, onClick: () => openHia(hia, HIA.indexOf(hia)) },
+    { label: siEntry.name },
+  ]);
+  renderLoading('Chargement du système d\'information…');
+
+  try {
+    // Detail du SI (champs du mapping Application).
+    const siRecord = await api.getAsset(siEntry.id, { signal });
+    const siModel = toDisplayModel(siRecord);
+
+    // Clusters qui portent ce SI (indexes a l'ouverture du HIA).
+    const clusterIds = [...siEntry.clusters.keys()];
+    const clusterItems = clusterIds.map((cid) => hiaTree.clusters.get(cid)).filter(Boolean);
+
+    const siDetail =
+      `<div class="section-title">Système d'information</div>` +
+      `<div class="si-detail show">` +
+      `<div class="row"><span>Type</span><b>${esc(typeLabel(siModel.type))}</b></div>` +
+      fieldsToRows(siModel.fields) +
+      `</div>`;
+
+    const clusterLis = clusterItems
+      .map(
+        (c, k) =>
+          `<li data-k="${k}"><span class="dot prod"></span>${esc(c.name)}` +
+          `<span class="vmn">${siEntry.clusters.get(c.id).size} VM</span></li>`
+      )
+      .join('');
+    const clusterBlock = clusterItems.length
+      ? `<div class="section-title" style="margin-top:22px">Cluster(s) hébergeant ce SI</div>` +
+        `<ul class="si-list" id="si-list">${clusterLis}</ul>`
+      : `<div class="section-title" style="margin-top:22px">Cluster(s) hébergeant ce SI</div>` +
+        `<div class="empty">Aucun cluster rattaché à ce SI.</div>`;
+
+    // Schema « Chaine d'hebergement » : SI -> Cluster -> VM, une ligne par
+    // couple (cluster, VM) qui porte ce SI.
+    const chainRows = [];
+    clusterItems.forEach((c) => {
+      [...siEntry.clusters.get(c.id)].forEach((vid) => {
+        chainRows.push({
+          cluster: { id: c.id, name: c.name },
+          vm: { id: vid, name: hiaTree.vms.get(vid)?.name },
+        });
+      });
+    });
+    const schema = clusterItems.length
+      ? renderChainSchema({ hia, siEntry, si: { id: siEntry.id, name: siEntry.name }, rows: chainRows })
+      : '';
+
+    $('si-content').innerHTML = siDetail + clusterBlock + schema;
+
+    if (clusterItems.length) {
+      $('si-list')
+        .querySelectorAll('li')
+        .forEach((li) =>
+          li.addEventListener('click', () => openCluster(hia, siEntry, clusterItems[+li.dataset.k]))
+        );
+      wireChainSchema({ hia, siEntry });
+    }
+  } catch (err) {
+    if (err?.name !== 'AbortError') renderError(err);
+  }
+}
+
+// --- Etape 6 : VMs de CE cluster qui portent CE SI ------------------------
+async function openCluster(hia, siEntry, clusterItem) {
+  if (currentController) currentController.abort();
+  currentController = new AbortController();
+  const { signal } = currentController;
+
+  setBreadcrumb([
+    { label: hia.name, onClick: () => openHia(hia, HIA.indexOf(hia)) },
+    { label: siEntry.name, onClick: () => openSi(hia, siEntry) },
+    { label: clusterItem.name },
+  ]);
+  renderLoading('Chargement du cluster et des machines virtuelles…');
+
+  try {
+    // Intersection : VMs de ce cluster qui portent ce SI (indexe).
+    const vmIds = [...(siEntry.clusters.get(clusterItem.id) || new Set())];
+
+    // Detail du cluster + detail de chaque VM concernee, en parallele.
+    const [clusterRecord, vmModels] = await Promise.all([
+      api.getAsset(clusterItem.id, { signal }),
+      Promise.all(
+        vmIds.map((vid) => {
+          const ref = hiaTree.vms.get(vid);
+          return api
+            .getAsset(vid, { signal })
+            .then((rec) => toDisplayModel(rec))
+            .catch(() => ({
+              type: 'vm',
+              name: ref?.name,
+              fields: [{ label: 'Nom de la VM', value: ref?.name }],
+            }));
+        })
+      ),
+    ]);
+
+    const clusterModel = toDisplayModel(clusterRecord);
+
+    const clusterDetail =
+      `<div class="section-title">Cluster de virtualisation</div>` +
+      `<div class="si-detail show">` +
+      `<div class="row"><span>Type</span><b>${esc(typeLabel(clusterModel.type))}</b></div>` +
+      fieldsToRows(clusterModel.fields) +
+      `</div>`;
+
+    const vmBlocks = vmModels.length
+      ? vmModels
+          .map(
+            (vm) =>
+              `<div class="vm-detail show"><h5>${esc(vm.name || 'Machine virtuelle')}</h5>${fieldsToRows(vm.fields)}</div>`
+          )
+          .join('')
+      : '<div class="empty">Aucune machine virtuelle de ce cluster ne porte ce SI.</div>';
+
+    const vmTitle =
+      `<div class="section-title" style="margin-top:22px">Machines virtuelles de ce cluster portant « ${esc(siEntry.name)} » (${vmModels.length})</div>`;
+
+    // Le schema d'hebergement est desormais affiche sur la page du SI (etape 4),
+    // pas ici : cette page se concentre sur le cluster et ses VMs.
+    $('si-content').innerHTML = clusterDetail + vmTitle + vmBlocks;
+  } catch (err) {
+    if (err?.name !== 'AbortError') renderError(err);
+  }
+}
+
+// --- Vue d'ensemble : toutes les chaines d'hebergement du HIA -------------
+async function openOverview(hia) {
+  if (currentController) currentController.abort();
+  currentController = new AbortController();
+
+  setBreadcrumb([
+    { label: hia.name, onClick: () => openHia(hia, HIA.indexOf(hia)) },
+    { label: "Vue d'ensemble" },
+  ]);
+
+  // L'arbre est deja charge (hiaTree) : on le projette sur la structure
+  // attendue par renderOverview.
+  const clusters = [...hiaTree.clusters.values()].map((c) => ({
+    id: c.id,
+    name: c.name,
+    vmIds: new Set(
+      [...hiaTree.vms.values()].filter((v) => v.clusterIds.has(c.id)).map((v) => v.id)
+    ),
+  }));
+  const vmMap = new Map(
+    [...hiaTree.vms.values()].map((v) => [v.id, { id: v.id, name: v.name, siIds: v.siIds }])
+  );
+  const siMap = new Map(
+    [...hiaTree.sis.values()].map((s) => [s.id, { id: s.id, name: s.name }])
+  );
+
+  renderOverview(hia, { clusters, vmMap, siMap });
+}
+
+// --- Icones SVG inline (charte navy/rouge) --------------------------------
+const ICONS = {
+  cluster: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>`,
+  vm: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="13" height="10" rx="1.5"/><path d="M7 18h6M9 14v4"/><rect x="17" y="7" width="5" height="13" rx="1.2"/><path d="M19.5 10h.01M19.5 12h.01"/></svg>`,
+  si: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4a2 2 0 1 1 4 0h3v3a2 2 0 1 1 0 4v4h-4a2 2 0 1 0-4 0H4v-4a2 2 0 1 0 0-4V4h5z"/></svg>`,
+};
+
+const ARROW = `<svg class="chain-arrow" viewBox="0 0 40 24" aria-hidden="true"><line x1="2" y1="12" x2="32" y2="12"/><polyline points="26,6 34,12 26,18"/></svg>`;
+
+/**
+ * Schema horizontal de la chaine d'hebergement, oriente SI -> Cluster -> VM.
+ * Une ligne par couple (cluster, VM) qui porte le SI (parametre « rows »).
+ */
+function renderChainSchema({ si, rows }) {
+  const node = (kind, label, sub, dataAttr) =>
+    `<button type="button" class="chain-node chain-${kind}" ${dataAttr}>` +
+    `<span class="chain-ico">${ICONS[kind]}</span>` +
+    `<span class="chain-label">${esc(label)}</span>` +
+    `<span class="chain-sub">${esc(sub)}</span>` +
+    `</button>`;
+
+  const siNode = node('si', si.name, "Système d'information", `data-kind="si"`);
+
+  const lines = (rows.length ? rows : [null])
+    .map((row) => {
+      if (!row) {
+        return `<div class="chain-row">${siNode}</div>`;
+      }
+      const clusterNode = node(
+        'cluster',
+        row.cluster.name,
+        'Cluster de virtualisation',
+        `data-kind="cluster" data-id="${esc(row.cluster.id)}" data-name="${esc(row.cluster.name)}"`
+      );
+      const vmNode = row.vm
+        ? node('vm', row.vm.name, 'Machine virtuelle', `data-kind="vm" data-id="${esc(row.vm.id)}" data-name="${esc(row.vm.name)}"`)
+        : `<span class="chain-node chain-vm chain-empty"><span class="chain-ico">${ICONS.vm}</span><span class="chain-label">—</span></span>`;
+      return `<div class="chain-row">${siNode}${ARROW}${clusterNode}${ARROW}${vmNode}</div>`;
+    })
+    .join('');
+
+  return (
+    `<div class="chain" id="chain-schema">` +
+    `<h5 class="chain-title">Chaîne d'hébergement</h5>` +
+    lines +
+    `</div>`
+  );
+}
+
+/** Cable les clics du schema (delegation d'evenements), sur la page du SI. */
+function wireChainSchema(context) {
+  const root = $('chain-schema');
+  if (!root) return;
+  root.querySelectorAll('.chain-node[data-kind]').forEach((btn) => {
+    const kind = btn.dataset.kind;
+    btn.addEventListener('click', () => {
+      root.querySelectorAll('.chain-node').forEach((n) => n.classList.remove('sel'));
+      btn.classList.add('sel');
+
+      if (kind === 'si') {
+        // Reclic sur le SI : recharge sa vue (niveau courant).
+        openSi(context.hia, context.siEntry);
+      } else if (kind === 'cluster') {
+        // Descend vers le cluster clique (VMs de ce cluster portant ce SI).
+        const clusterItem = hiaTree.clusters.get(btn.dataset.id);
+        if (clusterItem) openCluster(context.hia, context.siEntry, clusterItem);
+      }
+      // kind === 'vm' : pas d'action dediee ici.
+    });
+  });
+}
+
+// --- Vue d'ensemble : rendu 3 colonnes + connecteurs SVG ------------------
+
+function renderOverview(hia, graph) {
+  const { clusters, vmMap, siMap } = graph;
+
+  const card = (kind, id, label, sub) =>
+    `<div class="ov-node chain-${kind}" data-node="${esc(id)}">` +
+    `<span class="chain-ico">${ICONS[kind]}</span>` +
+    `<span class="ov-text"><span class="chain-label">${esc(label)}</span>` +
+    `<span class="chain-sub">${esc(sub)}</span></span>` +
+    `</div>`;
+
+  const clusterCol = clusters
+    .map((c) => card('cluster', `c:${c.id}`, c.name, 'Cluster de virtualisation'))
+    .join('');
+  const vmCol = [...vmMap.values()]
+    .map((v) => card('vm', `v:${v.id}`, v.name, 'Machine virtuelle'))
+    .join('');
+  const siCol = [...siMap.values()]
+    .map((s) => card('si', `s:${s.id}`, s.name, "Système d'information"))
+    .join('');
+
+  // Ordre des colonnes : SI (gauche) | Clusters (milieu) | Serveurs virtuels (droite).
+  // Les noeuds des colonnes Clusters et VMs sont positionnes en absolu (top
+  // calcule) pour etre centres sur leurs voisins ; la colonne SI sert d'ancre.
+  $('si-content').innerHTML =
+    `<div class="section-title">Toutes les chaînes d'hébergement</div>` +
+    `<div class="ov-wrap ov-wrap-layout">` +
+    `<svg class="ov-links" id="ov-links" aria-hidden="true"></svg>` +
+    `<div class="ov-grid">` +
+    `<div class="ov-col" id="ov-col-si"><div class="ov-col-head">Systèmes d'information</div>${siCol}</div>` +
+    `<div class="ov-col ov-col-abs" id="ov-col-cluster"><div class="ov-col-head">Clusters</div>${clusterCol}</div>` +
+    `<div class="ov-col ov-col-abs" id="ov-col-vm"><div class="ov-col-head">Serveurs virtuels</div>${vmCol}</div>` +
+    `</div></div>`;
+
+  // Liens selon le nouvel ordre : SI -> Cluster, puis Cluster -> VM.
+  // On deduit le cluster de chaque VM via les clusters (vmIds).
+  const vmToClusters = new Map(); // vmId -> Set<clusterId>
+  clusters.forEach((c) =>
+    c.vmIds.forEach((vmId) => {
+      if (!vmToClusters.has(vmId)) vmToClusters.set(vmId, new Set());
+      vmToClusters.get(vmId).add(c.id);
+    })
+  );
+
+  const edges = [];
+  // Cluster -> VM (milieu -> droite).
+  clusters.forEach((c) => c.vmIds.forEach((vmId) => edges.push([`c:${c.id}`, `v:${vmId}`])));
+  // SI -> Cluster (gauche -> milieu) : pour chaque SI, les clusters de ses VMs.
+  vmMap.forEach((v) => {
+    const cids = vmToClusters.get(v.id) || new Set();
+    v.siIds.forEach((siId) => cids.forEach((cid) => edges.push([`s:${siId}`, `c:${cid}`])));
+  });
+  // Dedoublonnage des aretes SI->Cluster (plusieurs VMs peuvent donner le meme lien).
+  const seen = new Set();
+  const uniqueEdges = edges.filter(([a, b]) => {
+    const k = `${a}->${b}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+
+  // Pour chaque VM : les SI qu'elle porte (ids de noeuds), utilise pour aligner
+  // les VMs sur leurs SI.
+  const vmSis = new Map();
+  vmMap.forEach((v) => vmSis.set(`v:${v.id}`, [...v.siIds].map((s) => `s:${s}`)));
+
+  const draw = () => {
+    layoutOverview(uniqueEdges, vmSis);
+    drawOverviewLinks(uniqueEdges);
+  };
+  requestAnimationFrame(draw);
+  if (overviewResizeHandler) window.removeEventListener('resize', overviewResizeHandler);
+  overviewResizeHandler = draw;
+  window.addEventListener('resize', overviewResizeHandler);
+}
+
+/**
+ * Positionne verticalement les colonnes Clusters et VMs pour centrer chaque
+ * noeud sur ses voisins de gauche (SI pour les clusters, clusters pour les VMs).
+ * La colonne SI est l'ancre : ses noeuds gardent leur flux naturel.
+ *
+ * @param {Array<[string,string]>} edges aretes [fromId, toId] (SI->cluster, cluster->VM).
+ */
+function layoutOverview(edges, vmSis = new Map()) {
+  const wrap = $('ov-links')?.parentElement;
+  const grid = wrap?.querySelector('.ov-grid');
+  if (!wrap || !grid) return;
+
+  // UN SEUL repere : coordonnees viewport ramenees au haut de la GRILLE.
+  // On mesure tout via getBoundingClientRect (positions reellement rendues),
+  // ce qui elimine les divergences d'offsetParent et les offsets d'en-tete.
+  const gridTop = () => grid.getBoundingClientRect().top;
+
+  const nodeEl = (id) => wrap.querySelector(`[data-node="${CSS.escape(id)}"]`);
+
+  // Centre Y d'un noeud (relatif au haut de la grille), tel qu'il est rendu.
+  const measureCenter = (id) => {
+    const el = nodeEl(id);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return r.top - gridTop() + r.height / 2;
+  };
+
+  // Place une colonne absolue : chaque noeud centre sur la moyenne des centres
+  // (mesures) de ses parents, avec resolution des chevauchements.
+  const placeColumn = (colEl, parentsOf) => {
+    if (!colEl) return 0;
+    const nodes = [...colEl.querySelectorAll('.ov-node')];
+    if (!nodes.length) return 0;
+
+    const head = colEl.querySelector('.ov-col-head');
+    // Origine = bas de l'en-tete, mesure dans le meme repere (grille).
+    const headBottom = head
+      ? head.getBoundingClientRect().bottom - gridTop() + 14
+      : 0;
+    const gap = 12;
+
+    const targets = nodes.map((el) => {
+      const id = el.getAttribute('data-node');
+      const ys = parentsOf(id).map(measureCenter).filter((y) => y != null);
+      const r = el.getBoundingClientRect();
+      const h = r.height;
+      const fallback = r.top - gridTop() + h / 2;
+      const cy = ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : fallback;
+      return { el, id, h, cy };
+    });
+
+    targets.sort((a, b) => a.cy - b.cy);
+    let minTop = headBottom;
+    targets.forEach((t) => {
+      let top = t.cy - t.h / 2;
+      if (top < minTop) top = minTop;
+      t.top = top;
+      minTop = top + t.h + gap;
+    });
+
+    targets.forEach((t) => {
+      t.el.style.position = 'absolute';
+      t.el.style.top = `${Math.round(t.top)}px`;
+      t.el.style.left = '0';
+      t.el.style.right = '0';
+    });
+
+    return minTop;
+  };
+
+  // Voisins (parents) : cluster <- SI ; VM <- cluster.
+  const parentsByChild = new Map();
+  edges.forEach(([from, to]) => {
+    if (!parentsByChild.has(to)) parentsByChild.set(to, []);
+    parentsByChild.get(to).push(from);
+  });
+  const parentsOf = (id) => parentsByChild.get(id) || [];
+
+  // 1) Clusters centres sur leurs SI (SI en flux, mesures telles quelles).
+  const hCluster = placeColumn($('ov-col-cluster'), parentsOf) || 0;
+  // 2) Reflow force : on relit une propriete de layout pour que les positions
+  //    des clusters qu'on vient d'ecrire soient prises en compte avant de
+  //    mesurer leurs centres pour placer les VMs.
+  void grid.getBoundingClientRect();
+  // 3) VMs placees CLUSTER PAR CLUSTER : la premiere VM d'un cluster est alignee
+  //    horizontalement sur le premier SI de ce meme cluster. Les VMs suivantes
+  //    s'alignent sur leur propre SI quand c'est possible, sinon s'empilent.
+  const siCol = $('ov-col-si');
+  const vmCol = $('ov-col-vm');
+
+  // Haut (relatif a la grille) d'un SI, tel qu'il est rendu dans la colonne SI.
+  const siTop = (sid) => {
+    const el = nodeEl(sid);
+    return el ? el.getBoundingClientRect().top - gridTop() : null;
+  };
+  const minOf = (arr) => {
+    const v = arr.filter((x) => x != null);
+    return v.length ? Math.min(...v) : null;
+  };
+  const addTo = (m, k, v) => {
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(v);
+  };
+
+  // Relations par cluster, deduites des aretes (SI -> cluster, cluster -> VM).
+  const vmsOfCluster = new Map();
+  const sisOfCluster = new Map();
+  edges.forEach(([from, to]) => {
+    if (from.startsWith('c:')) addTo(vmsOfCluster, from, to);
+    else if (from.startsWith('s:') && to.startsWith('c:')) addTo(sisOfCluster, to, from);
+  });
+
+  // Clusters ordonnes du haut vers le bas selon leur premier SI.
+  const clusterIds = [...($('ov-col-cluster')?.querySelectorAll('.ov-node') || [])].map((el) =>
+    el.getAttribute('data-node')
+  );
+  const startOf = (cid) => minOf((sisOfCluster.get(cid) || []).map(siTop));
+  const ordered = clusterIds
+    .map((cid) => ({ cid, start: startOf(cid) }))
+    .sort((a, b) => (a.start ?? 1e9) - (b.start ?? 1e9));
+
+  const vmHead = vmCol?.querySelector('.ov-col-head');
+  const vmHeadBottom = vmHead ? vmHead.getBoundingClientRect().bottom - gridTop() + 14 : 0;
+  const vmGap = 12;
+  let cursorMin = vmHeadBottom; // bas du dernier groupe place (evite les chevauchements)
+  const placedVm = new Set();
+
+  // Pose une VM a la hauteur `top` et renvoie la hauteur suivante disponible.
+  const putVm = (vid, top) => {
+    const el = nodeEl(vid);
+    if (!el) return top;
+    el.style.position = 'absolute';
+    el.style.top = `${Math.round(top)}px`;
+    el.style.left = '0';
+    el.style.right = '0';
+    placedVm.add(vid);
+    return top + el.offsetHeight + vmGap;
+  };
+
+  ordered.forEach(({ cid, start }) => {
+    const vids = (vmsOfCluster.get(cid) || []).filter((v) => !placedVm.has(v));
+    if (!vids.length) return;
+
+    // VMs triees selon la hauteur de leur premier SI (celles sans SI en dernier).
+    const items = vids
+      .map((vid, i) => ({ vid, i, want: minOf((vmSis.get(vid) || []).map(siTop)) }))
+      .sort((a, b) => (a.want ?? 1e9) - (b.want ?? 1e9) || a.i - b.i);
+
+    // Le groupe demarre a la hauteur du premier SI du cluster (sans chevaucher
+    // le groupe precedent).
+    let cursor = Math.max(start ?? cursorMin, cursorMin);
+    items.forEach((it, idx) => {
+      // 1re VM : alignee sur le 1er SI du cluster. Les autres : sur leur SI si
+      // possible, sinon juste sous la VM precedente.
+      const top = idx === 0 ? cursor : Math.max(it.want ?? cursor, cursor);
+      cursor = putVm(it.vid, top);
+    });
+    cursorMin = Math.max(cursorMin, cursor);
+  });
+
+  // VMs rattachees a aucun cluster : empilees a la suite.
+  vmCol?.querySelectorAll('.ov-node').forEach((el) => {
+    const vid = el.getAttribute('data-node');
+    if (!placedVm.has(vid)) cursorMin = putVm(vid, cursorMin);
+  });
+  const hVm = cursorMin;
+
+  // Hauteur du wrap = max des 3 colonnes.
+  const hSi = siCol ? siCol.scrollHeight : 0;
+  const total = Math.max(hSi, hCluster, hVm);
+  wrap.style.height = `${Math.round(total)}px`;
+}
+
+let overviewResizeHandler = null;
+
+function drawOverviewLinks(edges) {
+  const svg = $('ov-links');
+  const wrap = svg?.parentElement;
+  if (!svg || !wrap) return;
+
+  const wrapRect = wrap.getBoundingClientRect();
+  svg.setAttribute('width', wrapRect.width);
+  svg.setAttribute('height', wrapRect.height);
+  svg.setAttribute('viewBox', `0 0 ${wrapRect.width} ${wrapRect.height}`);
+
+  const center = (id, side) => {
+    const el = wrap.querySelector(`[data-node="${CSS.escape(id)}"]`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return {
+      x: (side === 'right' ? r.right : r.left) - wrapRect.left,
+      y: r.top + r.height / 2 - wrapRect.top,
+    };
+  };
+
+  const paths = edges
+    .map(([from, to]) => {
+      const a = center(from, 'right');
+      const b = center(to, 'left');
+      if (!a || !b) return '';
+      const dx = Math.max(24, (b.x - a.x) / 2);
+      return `<path d="M ${a.x} ${a.y} C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}" class="ov-link"/>`;
+    })
+    .join('');
+
+  svg.innerHTML = paths;
+}
+
+// ===========================================================================
+// VUE PAR SI — liste de tous les SI (tous sites), puis sites / clusters / VMs
+// ===========================================================================
+
+/**
+ * Charge et indexe l'arbre GLOBAL (tous les HIA/DC) pour la vue par SI.
+ * Pour chaque SI, on connait tous les sites (HIA) ou il tourne, et pour chaque
+ * site les clusters et les VMs concernes.
+ */
+async function loadGlobalTree(signal) {
+  if (!clustersCache) {
+    const data = await api.getClusters({ signal });
+    clustersCache = data.records || [];
+  }
+
+  const clusters = new Map(); // clusterId -> { id, name, record, hia }
+  const vms = new Map(); // vmId -> { id, name, clusterIds:Set, siIds:Set }
+  const sis = new Map(); // siId -> { id, name, hias: Map<hiaKey,{hia,clusters:Map<cid,Set<vmId>>}> }
+
+  // Associe chaque cluster a son HIA via le DEPARTMENT_PATH.
+  const clusterHia = new Map(); // clusterId -> hia
+  for (const c of clustersCache) {
+    const dp = (departmentPath(c) || '').toLowerCase();
+    const hia = HIA.find((h) => dp.includes(h.dept.toLowerCase()));
+    if (!hia) continue; // cluster non rattache a un site connu
+    const cid = c.ASSET_ID;
+    clusters.set(cid, { id: cid, name: c.NETWORK_IDENTIFIER || `Cluster ${cid}`, record: c, hia });
+    clusterHia.set(cid, hia);
+  }
+
+  // Clusters -> VMs.
+  for (const [cid] of clusters) {
+    const vmRes = await api.getAssetChildren(cid, { signal });
+    for (const v of vmRes.children || []) {
+      const vid = v.childId;
+      if (!vid) continue;
+      if (!vms.has(vid)) {
+        vms.set(vid, {
+          id: vid,
+          name: v.networkIdentifier || v.assetTag || `VM ${vid}`,
+          clusterIds: new Set(),
+          siIds: new Set(),
+        });
+      }
+      vms.get(vid).clusterIds.add(cid);
+    }
+  }
+
+  // VMs -> SI (en parallele).
+  const vmList = [...vms.values()];
+  const siLevels = await Promise.all(
+    vmList.map((vm) => api.getAssetChildren(vm.id, { signal }).then((res) => ({ vm, res })))
+  );
+  siLevels.forEach(({ vm, res }) => {
+    (res.children || []).forEach((s) => {
+      const sid = s.childId;
+      if (!sid) return;
+      vm.siIds.add(sid);
+      if (!sis.has(sid)) {
+        sis.set(sid, {
+          id: sid,
+          name: s.networkIdentifier || s.assetTag || `SI ${sid}`,
+          hias: new Map(),
+        });
+      }
+      const siEntry = sis.get(sid);
+      // Rattache la VM a chaque (HIA, cluster) auquel elle appartient.
+      vm.clusterIds.forEach((cid) => {
+        const hia = clusterHia.get(cid);
+        if (!hia) return;
+        if (!siEntry.hias.has(hia.key)) {
+          siEntry.hias.set(hia.key, { hia, clusters: new Map() });
+        }
+        const hiaEntry = siEntry.hias.get(hia.key);
+        if (!hiaEntry.clusters.has(cid)) hiaEntry.clusters.set(cid, new Set());
+        hiaEntry.clusters.get(cid).add(vm.id);
+      });
+    });
+  });
+
+  return { clusters, vms, sis };
+}
+
+/** Accueil de la vue par SI : barre de recherche + liste des SI (dedoublonnes). */
+async function openSiHome() {
+  if (currentController) currentController.abort();
+  currentController = new AbortController();
+  const { signal } = currentController;
+
+  $('si-home-content').innerHTML = '<div class="empty">⏳ Chargement des systèmes d\'information…</div>';
+
+  try {
+    if (!globalTree) globalTree = await loadGlobalTree(signal);
+    const siList = [...globalTree.sis.values()].sort((a, b) => a.name.localeCompare(b.name));
+
+    if (!siList.length) {
+      $('si-home-content').innerHTML = `<div class="empty">Aucun système d'information dans OMEGA.</div>`;
+      return;
+    }
+
+    // Barre de recherche + conteneur de liste (rempli par renderSiList).
+    $('si-home-content').innerHTML =
+      `<div class="si-search">` +
+      `<svg class="si-search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>` +
+      `<input type="search" id="si-search-input" placeholder="Rechercher un système d'information…" autocomplete="off" aria-label="Rechercher un système d'information">` +
+      `</div>` +
+      `<div id="si-list-wrap"></div>`;
+
+    // Normalise (minuscules, sans accents) pour une recherche tolerante.
+    const norm = (s) =>
+      String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+    // (Re)construit la liste filtree et recable les clics.
+    const renderSiList = (filter = '') => {
+      const q = norm(filter.trim());
+      const filtered = q ? siList.filter((s) => norm(s.name).includes(q)) : siList;
+
+      const wrap = $('si-list-wrap');
+      if (!filtered.length) {
+        wrap.innerHTML = `<div class="empty">Aucun SI ne correspond à « ${esc(filter)} ».</div>`;
+        return;
+      }
+      wrap.innerHTML =
+        `<ul class="si-list" id="si-home-list">` +
+        filtered
+          .map(
+            (s, k) =>
+              `<li data-k="${k}"><span class="dot metier"></span>${esc(s.name)}` +
+              `<span class="vmn">${s.hias.size} site${s.hias.size > 1 ? 's' : ''}</span></li>`
+          )
+          .join('') +
+        `</ul>`;
+      wrap
+        .querySelectorAll('li')
+        .forEach((li) => li.addEventListener('click', () => openSiGlobal(filtered[+li.dataset.k])));
+    };
+
+    renderSiList('');
+    const input = $('si-search-input');
+    input.addEventListener('input', () => renderSiList(input.value));
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      $('si-home-content').innerHTML = `<div class="empty">⚠️ ${esc(err.message)}</div>`;
+    }
+  }
+}
+
+/** Vue par SI — niveau 2 : detail du SI + sites (HIA/DC) ou il tourne. */
+async function openSiGlobal(siEntry) {
+  if (currentController) currentController.abort();
+  currentController = new AbortController();
+  const { signal } = currentController;
+
+  showPanel();
+  $('si-title').textContent = siEntry.name;
+  $('si-sub').textContent = `Système d'information — présent sur ${siEntry.hias.size} site(s)`;
+  setBreadcrumb([{ label: 'Systèmes d\'information', onClick: () => backToSiHome() }, { label: siEntry.name }]);
+  renderLoading('Chargement du système d\'information…');
+
+  try {
+    const siRecord = await api.getAsset(siEntry.id, { signal });
+    const siModel = toDisplayModel(siRecord);
+
+    const siDetail =
+      `<div class="section-title">Système d'information</div>` +
+      `<div class="si-detail show">` +
+      `<div class="row"><span>Type</span><b>${esc(typeLabel(siModel.type))}</b></div>` +
+      fieldsToRows(siModel.fields) +
+      `</div>`;
+
+    const siteEntries = [...siEntry.hias.values()];
+    const siteLis = siteEntries
+      .map(
+        (e, k) =>
+          `<li data-k="${k}"><span class="dot prod"></span>${esc(e.hia.name)}` +
+          `<span class="vmn">${e.clusters.size} cluster${e.clusters.size > 1 ? 's' : ''}</span></li>`
+      )
+      .join('');
+    const siteBlock =
+      `<div class="section-title" style="margin-top:22px">Sites hébergeant ce SI</div>` +
+      `<ul class="si-list" id="si-list">${siteLis}</ul>`;
+
+    $('si-content').innerHTML = siDetail + siteBlock;
+    $('si-list')
+      .querySelectorAll('li')
+      .forEach((li) =>
+        li.addEventListener('click', () => openSiSite(siEntry, siteEntries[+li.dataset.k]))
+      );
+  } catch (err) {
+    if (err?.name !== 'AbortError') renderError(err);
+  }
+}
+
+/** Vue par SI — niveau 3 : clusters d'un site portant ce SI. */
+async function openSiSite(siEntry, siteEntry) {
+  setBreadcrumb([
+    { label: 'Systèmes d\'information', onClick: () => backToSiHome() },
+    { label: siEntry.name, onClick: () => openSiGlobal(siEntry) },
+    { label: siteEntry.hia.name },
+  ]);
+
+  const clusterIds = [...siteEntry.clusters.keys()];
+  const clusterItems = clusterIds.map((cid) => globalTree.clusters.get(cid)).filter(Boolean);
+
+  const lis = clusterItems
+    .map(
+      (c, k) =>
+        `<li data-k="${k}"><span class="dot prod"></span>${esc(c.name)}` +
+        `<span class="vmn">${siteEntry.clusters.get(c.id).size} VM</span></li>`
+    )
+    .join('');
+  $('si-content').innerHTML =
+    `<div class="section-title">Cluster(s) de ${esc(siteEntry.hia.name)} hébergeant « ${esc(siEntry.name)} »</div>` +
+    `<ul class="si-list" id="si-list">${lis}</ul>`;
+  $('si-list')
+    .querySelectorAll('li')
+    .forEach((li) =>
+      li.addEventListener('click', () => openSiCluster(siEntry, siteEntry, clusterItems[+li.dataset.k]))
+    );
+}
+
+/** Vue par SI — niveau 4 : VMs d'un cluster portant ce SI. */
+async function openSiCluster(siEntry, siteEntry, clusterItem) {
+  if (currentController) currentController.abort();
+  currentController = new AbortController();
+  const { signal } = currentController;
+
+  setBreadcrumb([
+    { label: 'Systèmes d\'information', onClick: () => backToSiHome() },
+    { label: siEntry.name, onClick: () => openSiGlobal(siEntry) },
+    { label: siteEntry.hia.name, onClick: () => openSiSite(siEntry, siteEntry) },
+    { label: clusterItem.name },
+  ]);
+  renderLoading('Chargement du cluster et des machines virtuelles…');
+
+  try {
+    const vmIds = [...(siteEntry.clusters.get(clusterItem.id) || new Set())];
+    const [clusterRecord, vmModels] = await Promise.all([
+      api.getAsset(clusterItem.id, { signal }),
+      Promise.all(
+        vmIds.map((vid) => {
+          const ref = globalTree.vms.get(vid);
+          return api
+            .getAsset(vid, { signal })
+            .then((rec) => toDisplayModel(rec))
+            .catch(() => ({ type: 'vm', name: ref?.name, fields: [{ label: 'Nom de la VM', value: ref?.name }] }));
+        })
+      ),
+    ]);
+
+    const clusterModel = toDisplayModel(clusterRecord);
+    const clusterDetail =
+      `<div class="section-title">Cluster de virtualisation</div>` +
+      `<div class="si-detail show">` +
+      `<div class="row"><span>Type</span><b>${esc(typeLabel(clusterModel.type))}</b></div>` +
+      fieldsToRows(clusterModel.fields) +
+      `</div>`;
+    const vmBlocks = vmModels.length
+      ? vmModels
+          .map(
+            (vm) =>
+              `<div class="vm-detail show"><h5>${esc(vm.name || 'Machine virtuelle')}</h5>${fieldsToRows(vm.fields)}</div>`
+          )
+          .join('')
+      : '<div class="empty">Aucune machine virtuelle de ce cluster ne porte ce SI.</div>';
+    const vmTitle =
+      `<div class="section-title" style="margin-top:22px">Machines virtuelles portant « ${esc(siEntry.name)} » (${vmModels.length})</div>`;
+
+    $('si-content').innerHTML = clusterDetail + vmTitle + vmBlocks;
+  } catch (err) {
+    if (err?.name !== 'AbortError') renderError(err);
+  }
+}
+
+/** Retour a la liste des SI (accueil vue par SI). */
+function backToSiHome() {
+  showHome();
+}
+
+// --- Bascule de mode -------------------------------------------------------
+function setViewMode(mode) {
+  viewMode = mode;
+  $('toggle-loc').classList.toggle('on', mode === 'loc');
+  $('toggle-loc').setAttribute('aria-selected', String(mode === 'loc'));
+  $('toggle-si').classList.toggle('on', mode === 'si');
+  $('toggle-si').setAttribute('aria-selected', String(mode === 'si'));
+
+  // Revient a l'accueil du mode.
+  $('panel').classList.remove('show');
+  setActivePin(-1);
+  if (currentController) currentController.abort();
+
+  if (mode === 'si') {
+    $('mapbox').hidden = true;
+    $('si-home').hidden = false;
+    openSiHome();
+  } else {
+    $('si-home').hidden = true;
+    $('mapbox').hidden = false;
+  }
+  window.scrollTo({ top: 0 });
+}
+
+// --- Initialisation --------------------------------------------------------
+renderPins((hia, i) => openHia(hia, i));
+$('back').addEventListener('click', showMap);
+$('toggle-loc').addEventListener('click', () => setViewMode('loc'));
+$('toggle-si').addEventListener('click', () => setViewMode('si'));
