@@ -59,6 +59,12 @@ async function apiGet(path, { signal } = {}) {
     }
   }
 
+  // Session absente ou expiree : retour a la page de connexion.
+  if (res.status === 401) {
+    window.location.replace('/login.html');
+    throw new ApiError('Session expirée. Veuillez vous reconnecter.', { status: 401 });
+  }
+
   if (!res.ok) {
     const detail =
       body && typeof body === 'object'

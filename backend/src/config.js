@@ -48,6 +48,13 @@ export const config = {
   // --- Serveur HTTP ---
   port: Number(optional('PORT', '3001')),
 
+  // --- Authentification ---
+  // Secret de signature des cookies de session. Vide = genere au demarrage
+  // (les sessions sont alors perdues a chaque redemarrage).
+  sessionSecret: optional('SESSION_SECRET', ''),
+  // A mettre a « true » des que le site est servi en HTTPS.
+  cookieSecure: optional('COOKIE_SECURE', 'false').toLowerCase() === 'true',
+
   // --- CORS ---
   corsOrigins: optional('CORS_ORIGINS', '')
     .split(',')

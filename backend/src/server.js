@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { assetsRouter } from './routes/assets.js';
+import { authRouter, requireAuthApi, requireAuthPage } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Racine du frontend : dossier « files/ » (deux niveaux au-dessus de src/).
@@ -35,32 +36,49 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok', uptime: process.uptime() });
 });
 
-// --- API -------------------------------------------------------------------
-app.use('/api/assets', assetsRouter);
+// --- Authentification ------------------------------------------------------
+app.use('/auth', authRouter);
+
+// --- API (protegee : session requise) -------------------------------------
+app.use('/api/assets', requireAuthApi, assetsRouter);
 
 // --- Frontend statique -----------------------------------------------------
 // Sert UNIQUEMENT les fichiers front autorises du dossier files/.
 // On liste explicitement les fichiers servis pour ne JAMAIS exposer le dossier
 // backend/ (et donc .env, node_modules, le code serveur). Permet aussi de
 // charger les modules ES via HTTP (le protocole file:// les bloque) sans CORS.
-const STATIC_WHITELIST = new Set([
+// Fichiers publics : uniquement ce qui est necessaire a la page de connexion.
+const PUBLIC_FILES = new Set([
+  '/login.html',
+  '/login.js',
+  '/style.css',
+  '/logo-ssa.png',
+  '/logo-ssa.svg',
+]);
+
+// Fichiers proteges : session requise (sinon redirection vers /login.html).
+const PROTECTED_FILES = new Set([
   '/',
   '/index.html',
   '/index-si.html',
-  '/style.css',
   '/api.js',
   '/assets-model.js',
   '/map.js',
   '/app.js',
   '/app-si.js',
-  '/logo-ssa.png',
-  '/logo-ssa.svg',
 ]);
 
-app.get(/^\/[^/]*$/, (req, res, next) => {
-  if (!STATIC_WHITELIST.has(req.path)) return next();
+const sendFront = (req, res) => {
   const file = req.path === '/' ? 'index-si.html' : req.path.slice(1);
   res.sendFile(path.join(FRONTEND_DIR, file));
+};
+
+app.get(/^\/[^/]*$/, (req, res, next) => {
+  if (PUBLIC_FILES.has(req.path)) return sendFront(req, res);
+  if (PROTECTED_FILES.has(req.path)) {
+    return requireAuthPage(req, res, () => sendFront(req, res));
+  }
+  next();
 });
 
 // --- 404 pour les routes API inconnues ------------------------------------

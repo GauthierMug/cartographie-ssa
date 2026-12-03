@@ -1068,3 +1068,10 @@ renderPins((hia, i) => openHia(hia, i));
 $('back').addEventListener('click', showMap);
 $('toggle-loc').addEventListener('click', () => setViewMode('loc'));
 $('toggle-si').addEventListener('click', () => setViewMode('si'));
+$('logout-btn').addEventListener('click', async () => {
+  try {
+    await fetch('/auth/logout', { method: 'POST' });
+  } finally {
+    window.location.replace('/login.html');
+  }
+});
