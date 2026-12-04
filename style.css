@@ -256,7 +256,7 @@ footer{width:100%;margin:0 0 24px;padding:0 clamp(20px,4vw,64px);color:var(--mut
 .login-btn{width:100%;margin-top:18px;font:inherit;font-size:15px;font-weight:700;color:#fff;background:var(--navy);border:none;border-radius:8px;padding:11px;cursor:pointer}
 .login-btn:hover{background:var(--navy-d)}
 .login-btn:disabled{opacity:.6;cursor:default}
-.logout-btn{font:inherit;font-size:13px;font-weight:700;color:#161616;background:#fff;border:1px solid #d7dde6;border-radius:8px;padding:6px 12px;cursor:pointer}
+.logout-btn{font:inherit;font-size:12px;font-weight:700;color:#161616;background:#fff;border:1px solid #d7dde6;border-radius:7px;padding:4px 9px;cursor:pointer}
 .logout-btn:hover{border-color:var(--red)}
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) .login-box{border-color:#2a3040}
