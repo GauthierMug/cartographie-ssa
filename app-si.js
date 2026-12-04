@@ -438,7 +438,7 @@ function renderChainSchema({ si, rows }) {
         `data-kind="cluster" data-id="${esc(row.cluster.id)}" data-name="${esc(row.cluster.name)}"`
       );
       const vmNode = row.vm
-        ? node('vm', row.vm.name, 'Machine virtuelle', `data-kind="vm" data-id="${esc(row.vm.id)}" data-name="${esc(row.vm.name)}"`)
+        ? node('vm', row.vm.name, 'Machine virtuelle', `data-kind="vm" data-id="${esc(row.vm.id)}" data-name="${esc(row.vm.name)}" data-cluster-id="${esc(row.cluster.id)}"`)
         : `<span class="chain-node chain-vm chain-empty"><span class="chain-ico">${ICONS.vm}</span><span class="chain-label">—</span></span>`;
       return `<div class="chain-row">${siNode}${ARROW}${clusterNode}${ARROW}${vmNode}</div>`;
     })
@@ -465,12 +465,13 @@ function wireChainSchema(context) {
       if (kind === 'si') {
         // Reclic sur le SI : recharge sa vue (niveau courant).
         openSi(context.hia, context.siEntry);
-      } else if (kind === 'cluster') {
-        // Descend vers le cluster clique (VMs de ce cluster portant ce SI).
-        const clusterItem = hiaTree.clusters.get(btn.dataset.id);
+      } else if (kind === 'cluster' || kind === 'vm') {
+        // Cluster : descend vers ce cluster. VM : meme destination que le
+        // cluster de sa ligne (VMs de ce cluster portant ce SI).
+        const clusterId = kind === 'vm' ? btn.dataset.clusterId : btn.dataset.id;
+        const clusterItem = hiaTree.clusters.get(clusterId);
         if (clusterItem) openCluster(context.hia, context.siEntry, clusterItem);
       }
-      // kind === 'vm' : pas d'action dediee ici.
     });
   });
 }
