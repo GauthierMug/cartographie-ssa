@@ -113,12 +113,12 @@ function si({ id, name, type, role, editeur, users, zone, dept }) {
 const SI_CATALOG = {
   // « zone » = Zone fonctionnelle (JENKINS_FIELD_2). Valeurs fictives ; « Téléphonie IP »
   // n'en a volontairement pas, pour tester le cas « non renseignee ».
-  'SIN-S': { id: '40001', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel A', users: 'Praticiens, secrétariat médical', zone: 'Dossier patient' },
-  HOPSIIA: { id: '40002', type: 'SI métier', role: 'National — SSA', editeur: 'Industriel B', users: 'Personnel hospitalier', zone: 'Dossier patient' },
-  PACS: { id: '40003', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel C', zone: 'Imagerie médicale' },
-  'ERP RH': { id: '40004', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel D', users: 'Service RH', zone: 'Ressources humaines' },
-  'GAP-Log': { id: '40005', type: 'SI technique', role: 'Local — HIA', editeur: 'Industriel E', zone: 'Logistique' },
-  'Messagerie sécurisée': { id: '40006', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel F', users: 'Ensemble des agents', zone: 'Communication' },
+  'SIN-S': { id: '40001', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel A', users: 'Praticiens, secrétariat médical', zone: 'ZF_Santé' },
+  HOPSIIA: { id: '40002', type: 'SI métier', role: 'National — SSA', editeur: 'Industriel B', users: 'Personnel hospitalier', zone: 'ZF_Santé' },
+  PACS: { id: '40003', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel C', zone: 'ZF_Santé' },
+  'ERP RH': { id: '40004', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel D', users: 'Service RH', zone: 'ZF_Logistique' },
+  'GAP-Log': { id: '40005', type: 'SI technique', role: 'Local — HIA', editeur: 'Industriel E', zone: 'ZF_Logistique' },
+  'Messagerie sécurisée': { id: '40006', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel F', users: 'Ensemble des agents', zone: "ZF_Socle d'infostructure" },
   'Téléphonie IP': { id: '40007', type: 'SI technique', role: 'Local — HIA', editeur: 'Industriel G' },
 };
 
