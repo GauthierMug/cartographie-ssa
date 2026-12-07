@@ -19,7 +19,7 @@
 
 import * as api from './api.js';
 import { HIA, renderPins, setActivePin } from './map.js';
-import { toDisplayModel, typeLabel, departmentPath, esc } from './assets-model.js';
+import { toDisplayModel, typeLabel, departmentPath, esc, fuzzyScore } from './assets-model.js';
 
 // --- Etat ------------------------------------------------------------------
 let clustersCache = null; // liste brute des clusters (tous HIA), chargee une fois
@@ -869,14 +869,19 @@ async function openSiHome() {
       `</div>` +
       `<div id="si-list-wrap"></div>`;
 
-    // Normalise (minuscules, sans accents) pour une recherche tolerante.
-    const norm = (s) =>
-      String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-
     // (Re)construit la liste filtree et recable les clics.
+    // Recherche tolerante : accents, casse, ordre des mots et fautes de frappe.
+    // Les correspondances exactes passent d'abord, puis les approximatives
+    // (tri stable : a score egal, l'ordre alphabetique de siList est conserve).
     const renderSiList = (filter = '') => {
-      const q = norm(filter.trim());
-      const filtered = q ? siList.filter((s) => norm(s.name).includes(q)) : siList;
+      const q = filter.trim();
+      const filtered = q
+        ? siList
+            .map((s) => ({ s, score: fuzzyScore(q, s.name) }))
+            .filter((x) => x.score !== null)
+            .sort((a, b) => a.score - b.score)
+            .map((x) => x.s)
+        : siList;
 
       const wrap = $('si-list-wrap');
       if (!filtered.length) {

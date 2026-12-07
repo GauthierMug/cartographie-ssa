@@ -130,6 +130,80 @@ export function typeLabel(type) {
   }
 }
 
+/** Normalise pour la recherche : minuscules, sans accents, trim. */
+export function normalizeText(s) {
+  return String(s ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+/**
+ * Plus petite distance d'edition entre `token` et n'importe quelle partie de
+ * `text` (recherche approximative de sous-chaine, algorithme de Sellers).
+ * Une insertion, une suppression, une substitution ou une inversion de deux
+ * lettres voisines coute 1.
+ */
+function approxSubstringCost(token, text) {
+  const m = token.length;
+  const n = text.length;
+  if (m === 0) return 0;
+
+  // d[i][j] : cout pour aligner les i premieres lettres de `token` avec une
+  // partie de `text` se terminant en j. La ligne 0 vaut 0 : le match peut
+  // commencer n'importe ou dans `text`.
+  const d = Array.from({ length: m + 1 }, (_, i) => {
+    const row = new Array(n + 1).fill(0);
+    row[0] = i;
+    return row;
+  });
+
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const sub = d[i - 1][j - 1] + (token[i - 1] === text[j - 1] ? 0 : 1);
+      let best = Math.min(sub, d[i - 1][j] + 1, d[i][j - 1] + 1);
+      // Inversion de deux lettres adjacentes (ex. « pcas » pour « pacs »).
+      if (i > 1 && j > 1 && token[i - 1] === text[j - 2] && token[i - 2] === text[j - 1]) {
+        best = Math.min(best, d[i - 2][j - 2] + 1);
+      }
+      d[i][j] = best;
+    }
+  }
+  return Math.min(...d[m]);
+}
+
+/** Nombre de fautes tolerees selon la longueur du mot saisi. */
+function allowedErrors(len) {
+  if (len <= 3) return 0; // mots tres courts : pas de tolerance (trop de faux positifs)
+  if (len <= 7) return 1;
+  return 2;
+}
+
+/**
+ * Recherche tolerante aux fautes de frappe.
+ * - La saisie est decoupee en mots ; chacun doit etre trouve (ordre libre).
+ * - Un mot est trouve s'il est contenu dans le nom, a quelques fautes pres.
+ * @param {string} query Saisie utilisateur.
+ * @param {string} text Texte cible (ex. nom du SI).
+ * @returns {number|null} cout total (0 = correspondance exacte), ou null si pas de match.
+ */
+export function fuzzyScore(query, text) {
+  const tokens = normalizeText(query).split(/\s+/).filter(Boolean);
+  if (!tokens.length) return 0;
+  const target = normalizeText(text);
+
+  let total = 0;
+  for (const token of tokens) {
+    // Cas exact : sous-chaine presente telle quelle.
+    if (target.includes(token)) continue;
+    const cost = approxSubstringCost(token, target);
+    if (cost > allowedErrors(token.length)) return null;
+    total += cost;
+  }
+  return total;
+}
+
 /** Echappe le texte pour une insertion sure dans du HTML. */
 export function esc(value) {
   if (value == null) return '';
