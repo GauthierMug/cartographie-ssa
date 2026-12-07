@@ -175,7 +175,7 @@ function approxSubstringCost(token, text) {
 
 /** Nombre de fautes tolerees selon la longueur du mot saisi. */
 function allowedErrors(len) {
-  if (len <= 3) return 0; // mots tres courts : pas de tolerance (trop de faux positifs)
+  if (len <= 2) return 0; // mots tres courts : pas de tolerance (trop de faux positifs)
   if (len <= 7) return 1;
   return 2;
 }

@@ -6,6 +6,9 @@ node_modules/
 .env.*
 !.env.example
 
+# Instantane des donnees OMEGA (infrastructure reelle) : ne jamais versionner
+backend/data/
+
 # Journaux et fichiers temporaires
 *.log
 npm-debug.log*

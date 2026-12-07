@@ -1,6 +1,11 @@
 import { Agent, setGlobalDispatcher } from 'undici';
 import { config } from './config.js';
-import { mockListByArticleModel, mockGetAsset, mockItemLinks } from './mockData.js';
+import {
+  mockListByArticleModel,
+  mockGetAsset,
+  mockItemLinks,
+  mockGetConfigurationItem,
+} from './mockData.js';
 
 /**
  * Client HTTP vers l'API OMEGA.
@@ -219,3 +224,27 @@ export async function getAssetChildren(assetId) {
 
   return { parentId: String(assetId), count: children.length, children };
 }
+
+// ---------------------------------------------------------------------------
+// Configuration-item (porte notamment la zone fonctionnelle JENKINS_FIELD_2)
+// ---------------------------------------------------------------------------
+
+/**
+ * Recupere le configuration-item d'un asset (meme identifiant que l'asset).
+ * @param {string} assetId Identifiant numerique.
+ * @returns {Promise<object>} corps JSON du configuration-item.
+ */
+export async function getConfigurationItem(assetId) {
+  if (config.omega.mock) {
+    const record = mockGetConfigurationItem(assetId);
+    if (!record) {
+      const err = new Error(`Configuration-item ${assetId} introuvable (mock).`);
+      err.status = 404;
+      throw err;
+    }
+    return record;
+  }
+  const url = `${config.omega.apiRoot}/configuration-items/${encodeURIComponent(assetId)}`;
+  return omegaGet(url);
+}
+

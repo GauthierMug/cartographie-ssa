@@ -1,4 +1,11 @@
-import 'dotenv/config';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Le .env est lu depuis backend/ quel que soit le dossier de lancement
+// (indispensable pour une tache planifiee qui ne demarre pas dans backend/).
+dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 
 /**
  * Lecture et validation de la configuration depuis les variables d'environnement.
@@ -47,6 +54,18 @@ export const config = {
 
   // --- Serveur HTTP ---
   port: Number(optional('PORT', '3001')),
+
+  // --- Instantane quotidien des donnees OMEGA ---
+  snapshot: {
+    // Fichier produit par « npm run refresh » et lu par le serveur.
+    path: optional('SNAPSHOT_PATH', '') || path.resolve(__dirname, '..', 'data', 'snapshot.json'),
+  },
+  refresh: {
+    // Appels simultanes maximum vers OMEGA pendant le rafraichissement.
+    concurrency: Math.max(1, Number(optional('REFRESH_CONCURRENCY', '8')) || 8),
+    // Part maximale d'appels en erreur toleree ; au-dela, l'ancien instantane est conserve.
+    maxErrorRatio: Number(optional('REFRESH_MAX_ERROR_RATIO', '0.02')),
+  },
 
   // --- Authentification ---
   // Secret de signature des cookies de session. Vide = genere au demarrage

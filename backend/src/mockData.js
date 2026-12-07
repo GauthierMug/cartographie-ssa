@@ -69,7 +69,7 @@ function vm({ id, name, os, entry, update, dept }) {
   };
 }
 
-function si({ id, name, type, role, editeur, users, dept }) {
+function si({ id, name, type, role, editeur, users, zone, dept }) {
   return {
     HREF: `mock://assets/${id}`,
     ASSET_ID: id,
@@ -86,6 +86,7 @@ function si({ id, name, type, role, editeur, users, dept }) {
     E_APP_ROLE: role,
     E_EDITEURS: editeur,
     E_END_USERS: users ?? '',
+    JENKINS_FIELD_2: zone ?? '',
     DEPARTMENT: { DEPARTMENT_PATH: dept, DEPARTMENT_ID: '5' },
     CATALOG_ASSET: {
       ARTICLE_MODEL: ARTICLE_MODELS.application,
@@ -110,12 +111,14 @@ function si({ id, name, type, role, editeur, users, dept }) {
  * tous les sites. La presence multi-sites se deduit de ses VMs (chacune sur un
  * cluster d'un site donne), pas d'un asset SI par site. */
 const SI_CATALOG = {
-  'SIN-S': { id: '40001', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel A', users: 'Praticiens, secrétariat médical' },
-  HOPSIIA: { id: '40002', type: 'SI métier', role: 'National — SSA', editeur: 'Industriel B', users: 'Personnel hospitalier' },
-  PACS: { id: '40003', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel C' },
-  'ERP RH': { id: '40004', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel D', users: 'Service RH' },
-  'GAP-Log': { id: '40005', type: 'SI technique', role: 'Local — HIA', editeur: 'Industriel E' },
-  'Messagerie sécurisée': { id: '40006', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel F', users: 'Ensemble des agents' },
+  // « zone » = Zone fonctionnelle (JENKINS_FIELD_2). Valeurs fictives ; « Téléphonie IP »
+  // n'en a volontairement pas, pour tester le cas « non renseignee ».
+  'SIN-S': { id: '40001', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel A', users: 'Praticiens, secrétariat médical', zone: 'Dossier patient' },
+  HOPSIIA: { id: '40002', type: 'SI métier', role: 'National — SSA', editeur: 'Industriel B', users: 'Personnel hospitalier', zone: 'Dossier patient' },
+  PACS: { id: '40003', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel C', zone: 'Imagerie médicale' },
+  'ERP RH': { id: '40004', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel D', users: 'Service RH', zone: 'Ressources humaines' },
+  'GAP-Log': { id: '40005', type: 'SI technique', role: 'Local — HIA', editeur: 'Industriel E', zone: 'Logistique' },
+  'Messagerie sécurisée': { id: '40006', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel F', users: 'Ensemble des agents', zone: 'Communication' },
   'Téléphonie IP': { id: '40007', type: 'SI technique', role: 'Local — HIA', editeur: 'Industriel G' },
 };
 
@@ -413,6 +416,7 @@ referencedSiNames.forEach((name) => {
       role: meta.role,
       editeur: meta.editeur,
       users: meta.users,
+      zone: meta.zone,
       dept: SI_DEPT,
     })
   );
@@ -435,6 +439,11 @@ export function mockListByArticleModel(articleModel) {
 
 /** Detail d'un asset. Renvoie null si inconnu. */
 export function mockGetAsset(assetId) {
+  return BY_ID.get(String(assetId)) || null;
+}
+
+/** Configuration-item d'un asset (meme ID que l'asset). Renvoie null si inconnu. */
+export function mockGetConfigurationItem(assetId) {
   return BY_ID.get(String(assetId)) || null;
 }
 

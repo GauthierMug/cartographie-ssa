@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { assetsRouter } from './routes/assets.js';
 import { authRouter, requireAuthApi, requireAuthPage } from './auth.js';
+import { buildSnapshot } from './snapshotBuilder.js';
+import { writeSnapshot } from './snapshotStore.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Racine du frontend : dossier « files/ » (deux niveaux au-dessus de src/).
@@ -63,6 +65,7 @@ const PROTECTED_FILES = new Set([
   '/index-si.html',
   '/api.js',
   '/assets-model.js',
+  '/tree-model.js',
   '/map.js',
   '/app.js',
   '/app-si.js',
@@ -97,6 +100,16 @@ app.use((err, _req, res, _next) => {
     detail: err.message,
   });
 });
+
+// En mode demonstration, l'instantane est regenere a chaque demarrage a partir
+// du jeu de donnees fictif (aucun rafraichissement a lancer, pas de donnees perimees).
+// En production, il est produit par « npm run refresh » (voir scripts/refresh.js).
+if (config.omega.mock) {
+  const snapshot = await buildSnapshot();
+  await writeSnapshot(snapshot);
+  // eslint-disable-next-line no-console
+  console.log('[snapshot] Instantane de demonstration genere.');
+}
 
 app.listen(config.port, () => {
   // eslint-disable-next-line no-console

@@ -100,6 +100,19 @@ export function getApplications(options) {
   return apiGet('/api/assets/applications', options);
 }
 
+/**
+ * Arbre allege complet (clusters, VMs, SI, relations, zones fonctionnelles),
+ * issu de l'instantane quotidien. Une seule requete suffit a construire les vues.
+ */
+export function getTree(options) {
+  return apiGet('/api/assets/tree', options);
+}
+
+/** Informations sur l'instantane : { generatedAt, source, counts, errors }. */
+export function getMeta(options) {
+  return apiGet('/api/assets/meta', options);
+}
+
 /** Detail d'un asset par son ASSET_ID. */
 export function getAsset(assetId, options) {
   return apiGet(`/api/assets/${encodeURIComponent(assetId)}`, options);

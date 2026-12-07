@@ -19,10 +19,10 @@
 
 import * as api from './api.js';
 import { HIA, renderPins, setActivePin } from './map.js';
-import { toDisplayModel, typeLabel, departmentPath, esc, fuzzyScore } from './assets-model.js';
+import { toDisplayModel, typeLabel, esc, fuzzyScore } from './assets-model.js';
+import { buildHiaTree, buildGlobalTree } from './tree-model.js';
 
 // --- Etat ------------------------------------------------------------------
-let clustersCache = null; // liste brute des clusters (tous HIA), chargee une fois
 let currentController = null;
 
 // Mode de navigation : 'loc' (par localisation, carte) ou 'si' (par SI).
@@ -119,78 +119,28 @@ function fieldsToRows(fields) {
     .join('');
 }
 
-// --- Chargement eager de l'arbre du HIA + indexation ----------------------
+// --- Arbre complet (instantane quotidien) ----------------------------------
 
 /**
- * Charge tout l'arbre du HIA (clusters -> VMs -> SI) et construit hiaTree.
- * @param {object} hia HIA selectionne.
- * @param {AbortSignal} signal
+ * Arbre allege (clusters, VMs, SI, relations, zones) fourni par le backend a
+ * partir de l'instantane quotidien OMEGA. Une seule requete, gardee en memoire.
+ * Volontairement SANS signal d'annulation : changer de vue ne doit pas
+ * l'interrompre (la reponse sert a toutes les vues).
  */
-async function loadHiaTree(hia, signal) {
-  if (!clustersCache) {
-    const data = await api.getClusters({ signal });
-    clustersCache = data.records || [];
-  }
-  const needle = hia.dept.toLowerCase();
-  const clusterRecords = clustersCache.filter((c) =>
-    (departmentPath(c) || '').toLowerCase().includes(needle)
-  );
-
-  const clusters = new Map();
-  const vms = new Map();
-  const sis = new Map();
-
-  // Clusters -> VMs.
-  for (const c of clusterRecords) {
-    const cid = c.ASSET_ID;
-    clusters.set(cid, {
-      id: cid,
-      name: c.NETWORK_IDENTIFIER || `Cluster ${cid}`,
-      record: c,
+let treePromise = null;
+function loadTree() {
+  if (!treePromise) {
+    treePromise = api.getTree().catch((err) => {
+      treePromise = null; // permet de reessayer a la prochaine ouverture
+      throw err;
     });
-    const vmRes = await api.getAssetChildren(cid, { signal });
-    for (const v of vmRes.children || []) {
-      const vid = v.childId;
-      if (!vid) continue;
-      if (!vms.has(vid)) {
-        vms.set(vid, {
-          id: vid,
-          name: v.networkIdentifier || v.assetTag || `VM ${vid}`,
-          clusterIds: new Set(),
-          siIds: new Set(),
-        });
-      }
-      vms.get(vid).clusterIds.add(cid);
-    }
   }
+  return treePromise;
+}
 
-  // VMs -> SI (en parallele).
-  const vmList = [...vms.values()];
-  const siLevels = await Promise.all(
-    vmList.map((vm) => api.getAssetChildren(vm.id, { signal }).then((res) => ({ vm, res })))
-  );
-  siLevels.forEach(({ vm, res }) => {
-    (res.children || []).forEach((s) => {
-      const sid = s.childId;
-      if (!sid) return;
-      vm.siIds.add(sid);
-      if (!sis.has(sid)) {
-        sis.set(sid, {
-          id: sid,
-          name: s.networkIdentifier || s.assetTag || `SI ${sid}`,
-          clusters: new Map(), // clusterId -> Set<vmId>
-        });
-      }
-      // Pour ce SI, rattache la VM a chacun des clusters de la VM.
-      const siEntry = sis.get(sid);
-      vm.clusterIds.forEach((cid) => {
-        if (!siEntry.clusters.has(cid)) siEntry.clusters.set(cid, new Set());
-        siEntry.clusters.get(cid).add(vm.id);
-      });
-    });
-  });
-
-  return { clusters, vms, sis };
+/** Arbre indexe du HIA (clusters -> VMs -> SI), deduit de l'arbre complet. */
+async function loadHiaTree(hia) {
+  return buildHiaTree(await loadTree(), hia);
 }
 
 // --- Etape 2 : liste des SI du HIA ----------------------------------------
@@ -207,7 +157,9 @@ async function openHia(hia, index) {
   renderLoading("Chargement des systèmes d'information…");
 
   try {
-    hiaTree = await loadHiaTree(hia, signal);
+    const tree = await loadHiaTree(hia);
+    if (signal.aborted) return; // l'utilisateur a change de vue entre-temps
+    hiaTree = tree;
     const siList = [...hiaTree.sis.values()];
 
     const overviewBtn = siList.length
@@ -770,78 +722,8 @@ function drawOverviewLinks(edges) {
  * Pour chaque SI, on connait tous les sites (HIA) ou il tourne, et pour chaque
  * site les clusters et les VMs concernes.
  */
-async function loadGlobalTree(signal) {
-  if (!clustersCache) {
-    const data = await api.getClusters({ signal });
-    clustersCache = data.records || [];
-  }
-
-  const clusters = new Map(); // clusterId -> { id, name, record, hia }
-  const vms = new Map(); // vmId -> { id, name, clusterIds:Set, siIds:Set }
-  const sis = new Map(); // siId -> { id, name, hias: Map<hiaKey,{hia,clusters:Map<cid,Set<vmId>>}> }
-
-  // Associe chaque cluster a son HIA via le DEPARTMENT_PATH.
-  const clusterHia = new Map(); // clusterId -> hia
-  for (const c of clustersCache) {
-    const dp = (departmentPath(c) || '').toLowerCase();
-    const hia = HIA.find((h) => dp.includes(h.dept.toLowerCase()));
-    if (!hia) continue; // cluster non rattache a un site connu
-    const cid = c.ASSET_ID;
-    clusters.set(cid, { id: cid, name: c.NETWORK_IDENTIFIER || `Cluster ${cid}`, record: c, hia });
-    clusterHia.set(cid, hia);
-  }
-
-  // Clusters -> VMs.
-  for (const [cid] of clusters) {
-    const vmRes = await api.getAssetChildren(cid, { signal });
-    for (const v of vmRes.children || []) {
-      const vid = v.childId;
-      if (!vid) continue;
-      if (!vms.has(vid)) {
-        vms.set(vid, {
-          id: vid,
-          name: v.networkIdentifier || v.assetTag || `VM ${vid}`,
-          clusterIds: new Set(),
-          siIds: new Set(),
-        });
-      }
-      vms.get(vid).clusterIds.add(cid);
-    }
-  }
-
-  // VMs -> SI (en parallele).
-  const vmList = [...vms.values()];
-  const siLevels = await Promise.all(
-    vmList.map((vm) => api.getAssetChildren(vm.id, { signal }).then((res) => ({ vm, res })))
-  );
-  siLevels.forEach(({ vm, res }) => {
-    (res.children || []).forEach((s) => {
-      const sid = s.childId;
-      if (!sid) return;
-      vm.siIds.add(sid);
-      if (!sis.has(sid)) {
-        sis.set(sid, {
-          id: sid,
-          name: s.networkIdentifier || s.assetTag || `SI ${sid}`,
-          hias: new Map(),
-        });
-      }
-      const siEntry = sis.get(sid);
-      // Rattache la VM a chaque (HIA, cluster) auquel elle appartient.
-      vm.clusterIds.forEach((cid) => {
-        const hia = clusterHia.get(cid);
-        if (!hia) return;
-        if (!siEntry.hias.has(hia.key)) {
-          siEntry.hias.set(hia.key, { hia, clusters: new Map() });
-        }
-        const hiaEntry = siEntry.hias.get(hia.key);
-        if (!hiaEntry.clusters.has(cid)) hiaEntry.clusters.set(cid, new Set());
-        hiaEntry.clusters.get(cid).add(vm.id);
-      });
-    });
-  });
-
-  return { clusters, vms, sis };
+async function loadGlobalTree() {
+  return buildGlobalTree(await loadTree(), HIA);
 }
 
 /** Accueil de la vue par SI : barre de recherche + liste des SI (dedoublonnes). */
@@ -853,7 +735,11 @@ async function openSiHome() {
   $('si-home-content').innerHTML = '<div class="empty">⏳ Chargement des systèmes d\'information…</div>';
 
   try {
-    if (!globalTree) globalTree = await loadGlobalTree(signal);
+    if (!globalTree) {
+      const tree = await loadGlobalTree();
+      if (signal.aborted) return; // l'utilisateur a change de vue entre-temps
+      globalTree = tree;
+    }
     const siList = [...globalTree.sis.values()].sort((a, b) => a.name.localeCompare(b.name));
 
     if (!siList.length) {
@@ -861,31 +747,53 @@ async function openSiHome() {
       return;
     }
 
-    // Barre de recherche + conteneur de liste (rempli par renderSiList).
+    // Barre de recherche + bouton de filtre + conteneur de liste (rempli par renderSiList).
     $('si-home-content').innerHTML =
+      `<div class="si-search-row">` +
       `<div class="si-search">` +
       `<svg class="si-search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>` +
       `<input type="search" id="si-search-input" placeholder="Rechercher un système d'information…" autocomplete="off" aria-label="Rechercher un système d'information">` +
       `</div>` +
+      `<button type="button" class="si-filter-btn" id="si-filter-btn" aria-expanded="false" aria-controls="si-filter-panel">` +
+      `<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="3,4 21,4 14,12.5 14,19 10,21 10,12.5"/></svg>` +
+      `<span>Filtrer</span>` +
+      `<span class="si-filter-badge" id="si-filter-badge" hidden></span>` +
+      `</button>` +
+      `</div>` +
+      `<div class="si-filter-panel" id="si-filter-panel" hidden></div>` +
       `<div id="si-list-wrap"></div>`;
+
+    // --- Filtre par zone fonctionnelle (JENKINS_FIELD_2) -------------------
+    // Cle de regroupement des SI sans zone renseignee.
+    const NO_ZONE = '__aucune_zone__';
+    const selectedZones = new Set(); // cles de zones cochees (vide = pas de filtre)
+    const zoneOf = (s) => s.zone || NO_ZONE; // zone fournie par l'instantane quotidien
+    const zoneLabel = (key) => (key === NO_ZONE ? 'Non renseignée' : key);
 
     // (Re)construit la liste filtree et recable les clics.
     // Recherche tolerante : accents, casse, ordre des mots et fautes de frappe.
     // Les correspondances exactes passent d'abord, puis les approximatives
     // (tri stable : a score egal, l'ordre alphabetique de siList est conserve).
+    // Le filtre par zone se combine avec la recherche (les deux doivent correspondre).
     const renderSiList = (filter = '') => {
       const q = filter.trim();
+      const byZone = selectedZones.size
+        ? siList.filter((s) => selectedZones.has(zoneOf(s)))
+        : siList;
       const filtered = q
-        ? siList
+        ? byZone
             .map((s) => ({ s, score: fuzzyScore(q, s.name) }))
             .filter((x) => x.score !== null)
             .sort((a, b) => a.score - b.score)
             .map((x) => x.s)
-        : siList;
+        : byZone;
 
       const wrap = $('si-list-wrap');
       if (!filtered.length) {
-        wrap.innerHTML = `<div class="empty">Aucun SI ne correspond à « ${esc(filter)} ».</div>`;
+        const zonesTxt = selectedZones.size ? ' dans les zones fonctionnelles sélectionnées' : '';
+        wrap.innerHTML = q
+          ? `<div class="empty">Aucun SI ne correspond à « ${esc(filter)} »${zonesTxt}.</div>`
+          : `<div class="empty">Aucun SI${zonesTxt}.</div>`;
         return;
       }
       wrap.innerHTML =
@@ -906,6 +814,69 @@ async function openSiHome() {
     renderSiList('');
     const input = $('si-search-input');
     input.addEventListener('input', () => renderSiList(input.value));
+
+    // --- Panneau de filtre : liste des zones disponibles ------------------
+    const filterBtn = $('si-filter-btn');
+    const filterPanel = $('si-filter-panel');
+    const filterBadge = $('si-filter-badge');
+
+    const updateBadge = () => {
+      filterBadge.textContent = String(selectedZones.size);
+      filterBadge.hidden = selectedZones.size === 0;
+    };
+
+    const setPanelOpen = (open) => {
+      filterPanel.hidden = !open;
+      filterBtn.setAttribute('aria-expanded', String(open));
+    };
+
+    /** Construit la liste des zones (avec le nombre de SI de chacune). */
+    const buildZonePanel = () => {
+      const counts = new Map();
+      siList.forEach((s) => counts.set(zoneOf(s), (counts.get(zoneOf(s)) || 0) + 1));
+      // Ordre alphabetique ; « Non renseignee » toujours en dernier.
+      const keys = [...counts.keys()].sort((a, b) =>
+        a === NO_ZONE ? 1 : b === NO_ZONE ? -1 : a.localeCompare(b, 'fr')
+      );
+
+      filterPanel.innerHTML =
+        `<fieldset class="si-filter-fieldset"><legend>Zone fonctionnelle</legend>` +
+        keys
+          .map(
+            (k) =>
+              `<label class="si-zone-opt"><input type="checkbox" value="${esc(k)}"${selectedZones.has(k) ? ' checked' : ''}>` +
+              `<span class="si-zone-name">${esc(zoneLabel(k))}</span>` +
+              `<span class="vmn">${counts.get(k)}</span></label>`
+          )
+          .join('') +
+        `</fieldset>` +
+        `<button type="button" class="si-zone-reset" id="si-zone-reset">Réinitialiser le filtre</button>`;
+
+      filterPanel.querySelectorAll('input[type="checkbox"]').forEach((cb) =>
+        cb.addEventListener('change', () => {
+          if (cb.checked) selectedZones.add(cb.value);
+          else selectedZones.delete(cb.value);
+          updateBadge();
+          renderSiList(input.value);
+        })
+      );
+      $('si-zone-reset').addEventListener('click', () => {
+        selectedZones.clear();
+        filterPanel.querySelectorAll('input[type="checkbox"]').forEach((cb) => (cb.checked = false));
+        updateBadge();
+        renderSiList(input.value);
+      });
+    };
+
+    filterBtn.addEventListener('click', () => setPanelOpen(filterPanel.hidden));
+    filterPanel.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        setPanelOpen(false);
+        filterBtn.focus();
+      }
+    });
+
+    buildZonePanel();
   } catch (err) {
     if (err?.name !== 'AbortError') {
       $('si-home-content').innerHTML = `<div class="empty">⚠️ ${esc(err.message)}</div>`;
@@ -1074,6 +1045,24 @@ renderPins((hia, i) => openHia(hia, i));
 $('back').addEventListener('click', showMap);
 $('toggle-loc').addEventListener('click', () => setViewMode('loc'));
 $('toggle-si').addEventListener('click', () => setViewMode('si'));
+
+// Date de l'instantane affichee dans l'en-tete (les donnees OMEGA sont mises a
+// jour une fois par jour, elles ne sont plus « en direct »).
+api
+  .getMeta()
+  .then((meta) => {
+    const date = new Date(meta.generatedAt).toLocaleString('fr-FR', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    });
+    // Aucune mention en mode demonstration ; la date n'apparait qu'avec les vraies donnees.
+    $('sync-date').textContent = meta.source === 'mock' ? '' : ` · dernière mise à jour : ${date}`;
+  })
+  .catch(() => {
+    $('sync-date').textContent = ' · données indisponibles';
+    $('sync-dot').classList.add('off');
+  });
+
 $('logout-btn').addEventListener('click', async () => {
   try {
     await fetch('/auth/logout', { method: 'POST' });
