@@ -8,7 +8,8 @@
  *
  * Mapping d'affichage (champs OMEGA -> libelle UI) :
  *   SI (Application)       : NETWORK_IDENTIFIER (Nom), E_TYPE (Type),
- *                            E_APP_ROLE (Perimetre), E_EDITEURS (Industriel),
+ *                            E_APP_ROLE (Perimetre), JENKINS_FIELD_2 (Zone fonctionnelle),
+ *                            E_EDITEURS (Industriel),
  *                            E_END_USERS (Utilisateurs, si present)
  *   VM (Serveur virtuel)   : NETWORK_IDENTIFIER (Nom), ENTRY_DATE (Creation),
  *                            LAST_UPDATE (Mise a jour), JENKINS_FIELD_1 (OS)
@@ -73,6 +74,7 @@ export function toDisplayModel(record) {
     push('Nom du SI', record?.NETWORK_IDENTIFIER);
     push('Type de SI', record?.E_TYPE);
     push('Perimetre', record?.E_APP_ROLE);
+    push('Zone fonctionnelle', record?.JENKINS_FIELD_2);
     push('Industriel', record?.E_EDITEURS);
     // Utilisateurs : affiche uniquement si present.
     const users = clean(record?.E_END_USERS);

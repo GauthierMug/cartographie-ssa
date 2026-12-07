@@ -157,6 +157,12 @@ export async function buildSnapshot({ log = () => {} } = {}) {
     zones[id] = clean(ci?.JENKINS_FIELD_2);
   }, ctx);
 
+  // La zone lue sur le configuration-item fait foi : on la reporte dans la fiche du SI
+  // pour qu'elle s'affiche meme si le detail de l'asset ne contient pas ce champ.
+  for (const [id, zone] of Object.entries(zones)) {
+    if (zone && sis[id]) sis[id] = { ...sis[id], JENKINS_FIELD_2: zone };
+  }
+
   if (siIds.length > 0 && ctx.errors === 0 && !Object.values(zones).some(Boolean)) {
     log(
       '[refresh] Attention : aucune zone fonctionnelle trouvee. Verifier que JENKINS_FIELD_2 ' +
