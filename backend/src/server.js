@@ -13,6 +13,11 @@ const FRONTEND_DIR = path.resolve(__dirname, '..', '..');
 
 const app = express();
 
+// Derriere Apache httpd (reverse proxy) : faire confiance a ses en-tetes
+// X-Forwarded-* uniquement si TRUST_PROXY est renseigne. Sans reverse proxy,
+// ne PAS l'activer : un client pourrait falsifier son adresse IP.
+if (config.trustProxy > 0) app.set('trust proxy', config.trustProxy);
+
 // --- CORS (optionnel) ------------------------------------------------------
 // Utile uniquement si le frontend est servi depuis une autre origine que le
 // backend. En dev, on peut servir le front statique depuis ce meme serveur.
@@ -111,7 +116,8 @@ if (config.omega.mock) {
   console.log('[snapshot] Instantane de demonstration genere.');
 }
 
-app.listen(config.port, () => {
+const listenArgs = config.host ? [config.port, config.host] : [config.port];
+app.listen(...listenArgs, () => {
   // eslint-disable-next-line no-console
   console.log(`Backend proxy OMEGA a l'ecoute sur http://localhost:${config.port}`);
   // eslint-disable-next-line no-console

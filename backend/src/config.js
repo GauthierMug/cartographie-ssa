@@ -54,6 +54,13 @@ export const config = {
 
   // --- Serveur HTTP ---
   port: Number(optional('PORT', '3001')),
+  // Interface d'ecoute. Vide = toutes les interfaces (developpement).
+  // En production derriere Apache : « 127.0.0.1 » pour que seul Apache joigne Node.
+  host: optional('HOST', ''),
+  // Nombre de reverse proxies de confiance devant Express (0 = aucun).
+  // Derriere Apache httpd : « 1 ». Permet de lire la vraie IP client
+  // (X-Forwarded-For) pour la limitation des tentatives de connexion.
+  trustProxy: Math.max(0, Number(optional('TRUST_PROXY', '0')) || 0),
 
   // --- Instantane quotidien des donnees OMEGA ---
   snapshot: {

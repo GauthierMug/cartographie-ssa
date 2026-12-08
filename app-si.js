@@ -163,7 +163,7 @@ async function openHia(hia, index) {
     const siList = [...hiaTree.sis.values()];
 
     const overviewBtn = siList.length
-      ? `<button type="button" class="overview-btn" id="overview-btn">▦ Voir toutes les chaînes d'hébergement</button>`
+      ? `<button type="button" class="overview-btn" id="overview-btn">${TREE_ICON}<span>Voir toutes les chaînes d'hébergement</span></button>`
       : '';
     const lis = siList
       .map(
@@ -361,6 +361,34 @@ const ICONS = {
   vm: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="13" height="10" rx="1.5"/><path d="M7 18h6M9 14v4"/><rect x="17" y="7" width="5" height="13" rx="1.2"/><path d="M19.5 10h.01M19.5 12h.01"/></svg>`,
   si: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4a2 2 0 1 1 4 0h3v3a2 2 0 1 1 0 4v4h-4a2 2 0 1 0-4 0H4v-4a2 2 0 1 0 0-4V4h5z"/></svg>`,
 };
+
+/**
+ * Icone « arbre de noeuds » du bouton de vue d'ensemble : 6 pastilles en 3
+ * niveaux reliees entre elles, chacune en deux teintes (moitie gauche claire,
+ * moitie droite foncee). Couleurs fixes : l'icone reste lisible en mode sombre.
+ */
+const TREE_ICON = (() => {
+  const dot = (cx, cy, left, right) =>
+    `<circle cx="${cx}" cy="${cy}" r="64" fill="${left}"/>` +
+    `<path d="M${cx} ${cy - 64}A64 64 0 0 1 ${cx} ${cy + 64}Z" fill="${right}"/>`;
+  const line = (x1, y1, x2, y2, color) =>
+    `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="32" stroke-linecap="round"/>`;
+  return (
+    `<svg class="overview-ico" viewBox="0 0 512 512" aria-hidden="true" focusable="false">` +
+    line(256, 64, 160, 256, '#dcdbf0') +
+    line(256, 64, 352, 256, '#b9b7dd') +
+    line(160, 256, 64, 448, '#dcdbf0') +
+    line(352, 256, 256, 448, '#b9b7dd') +
+    line(352, 256, 448, 448, '#b9b7dd') +
+    dot(256, 64, '#7f7fc8', '#6460b5') +
+    dot(160, 256, '#6360b6', '#4a45a0') +
+    dot(352, 256, '#ef5a50', '#ea3a3a') +
+    dot(64, 448, '#9b98d2', '#7f7fc8') +
+    dot(256, 448, '#edc84b', '#eba246') +
+    dot(448, 448, '#edc84b', '#eba246') +
+    `</svg>`
+  );
+})();
 
 const ARROW = `<svg class="chain-arrow" viewBox="0 0 40 24" aria-hidden="true"><line x1="2" y1="12" x2="32" y2="12"/><polyline points="26,6 34,12 26,18"/></svg>`;
 
