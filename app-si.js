@@ -364,28 +364,47 @@ const ICONS = {
 
 /**
  * Icone « arbre de noeuds » du bouton de vue d'ensemble : 6 pastilles en 3
- * niveaux reliees entre elles, chacune en deux teintes (moitie gauche claire,
- * moitie droite foncee). Couleurs fixes : l'icone reste lisible en mode sombre.
+ * niveaux reliees entre elles. Une seule couleur, « currentColor », donc celle
+ * du texte du bouton (bleu marine du site, qui vire au rouge au survol et
+ * s'eclaircit en mode sombre). Chaque pastille a deux nuances : moitie gauche
+ * attenuee, moitie droite pleine. Les traits s'arretent au bord des pastilles
+ * pour ne pas transparaitre a travers la moitie attenuee.
  */
 const TREE_ICON = (() => {
-  const dot = (cx, cy, left, right) =>
-    `<circle cx="${cx}" cy="${cy}" r="64" fill="${left}"/>` +
-    `<path d="M${cx} ${cy - 64}A64 64 0 0 1 ${cx} ${cy + 64}Z" fill="${right}"/>`;
-  const line = (x1, y1, x2, y2, color) =>
-    `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="32" stroke-linecap="round"/>`;
+  const R = 64;
+  const nodes = {
+    a: [256, 64],
+    b: [160, 256],
+    c: [352, 256],
+    d: [64, 448],
+    e: [256, 448],
+    f: [448, 448],
+  };
+  const links = [['a', 'b', 0.28], ['a', 'c', 0.4], ['b', 'd', 0.28], ['c', 'e', 0.4], ['c', 'f', 0.4]];
+
+  // Trait entre deux pastilles, de bord a bord.
+  const line = ([from, to, opacity]) => {
+    const [x1, y1] = nodes[from];
+    const [x2, y2] = nodes[to];
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const ux = (x2 - x1) / len;
+    const uy = (y2 - y1) / len;
+    const p = (v) => v.toFixed(1);
+    return (
+      `<line x1="${p(x1 + ux * R)}" y1="${p(y1 + uy * R)}" x2="${p(x2 - ux * R)}" y2="${p(y2 - uy * R)}" ` +
+      `stroke="currentColor" stroke-opacity="${opacity}" stroke-width="30"/>`
+    );
+  };
+
+  // Pastille : moitie gauche attenuee, moitie droite pleine.
+  const dot = ([cx, cy]) =>
+    `<path d="M${cx} ${cy - R}A${R} ${R} 0 0 0 ${cx} ${cy + R}Z" fill="currentColor" fill-opacity="0.55"/>` +
+    `<path d="M${cx} ${cy - R}A${R} ${R} 0 0 1 ${cx} ${cy + R}Z" fill="currentColor"/>`;
+
   return (
     `<svg class="overview-ico" viewBox="0 0 512 512" aria-hidden="true" focusable="false">` +
-    line(256, 64, 160, 256, '#dcdbf0') +
-    line(256, 64, 352, 256, '#b9b7dd') +
-    line(160, 256, 64, 448, '#dcdbf0') +
-    line(352, 256, 256, 448, '#b9b7dd') +
-    line(352, 256, 448, 448, '#b9b7dd') +
-    dot(256, 64, '#7f7fc8', '#6460b5') +
-    dot(160, 256, '#6360b6', '#4a45a0') +
-    dot(352, 256, '#ef5a50', '#ea3a3a') +
-    dot(64, 448, '#9b98d2', '#7f7fc8') +
-    dot(256, 448, '#edc84b', '#eba246') +
-    dot(448, 448, '#edc84b', '#eba246') +
+    links.map(line).join('') +
+    Object.values(nodes).map(dot).join('') +
     `</svg>`
   );
 })();
