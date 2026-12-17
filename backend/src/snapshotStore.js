@@ -32,10 +32,12 @@ export async function writeSnapshot(snapshot) {
  * vues (clusters, VMs, SI, relations, zones), sans les details d'affichage.
  */
 function buildTree(s) {
+  const nameOf = (rec, child, fallback) =>
+    rec?.NETWORK_IDENTIFIER || child?.networkIdentifier || child?.assetTag || fallback;
+
   const clusters = Object.entries(s.clusters).map(([id, rec]) => ({
     id,
-    name: rec.NETWORK_IDENTIFIER || `Cluster ${id}`,
-    dept: departmentOf(rec),
+    name: nameOf(rec, null, `Cluster ${id}`),
   }));
 
   // Cluster -> VMs.
@@ -46,9 +48,9 @@ function buildTree(s) {
       if (!vms.has(vid)) {
         vms.set(vid, {
           id: vid,
-          name: child.networkIdentifier || child.assetTag || `VM ${vid}`,
+          name: nameOf(s.vms?.[vid], child, `VM ${vid}`),
           clusterIds: [],
-          siIds: [],
+          instanceIds: [],
         });
       }
       const vm = vms.get(vid);
@@ -56,23 +58,46 @@ function buildTree(s) {
     }
   }
 
-  // VM -> SI.
+  // VM -> instances, puis instance -> SI (un seul SI par instance).
+  const instances = new Map();
   const sis = new Map();
   for (const vm of vms.values()) {
     for (const child of s.children[vm.id] || []) {
-      const sid = String(child.childId);
-      if (!vm.siIds.includes(sid)) vm.siIds.push(sid);
-      if (!sis.has(sid)) {
-        sis.set(sid, {
-          id: sid,
-          name: child.networkIdentifier || child.assetTag || `SI ${sid}`,
-          zone: s.zones?.[sid] ?? null,
+      const iid = String(child.childId);
+      if (!vm.instanceIds.includes(iid)) vm.instanceIds.push(iid);
+      if (!instances.has(iid)) {
+        const rec = s.instances?.[iid];
+        const siChild = (s.children[iid] || [])[0];
+        if (!siChild) continue; // chaine incomplete : ignoree
+        const siId = String(siChild.childId);
+        instances.set(iid, {
+          id: iid,
+          name: nameOf(rec, child, `Instance ${iid}`),
+          dept: departmentOf(rec),
+          siId,
+          vmIds: [],
         });
+        if (!sis.has(siId)) {
+          sis.set(siId, {
+            id: siId,
+            name: nameOf(s.sis?.[siId], siChild, `SI ${siId}`),
+            zone: s.zones?.[siId] ?? null,
+            comment: s.comments?.[siId] ?? null,
+          });
+        }
       }
+      const inst = instances.get(iid);
+      if (inst && !inst.vmIds.includes(vm.id)) inst.vmIds.push(vm.id);
     }
+    vm.instanceIds = vm.instanceIds.filter((i) => instances.has(i));
   }
 
-  return { clusters, vms: [...vms.values()], sis: [...sis.values()] };
+  return {
+    clusters,
+    vms: [...vms.values()].filter((v) => v.instanceIds.length),
+    instances: [...instances.values()],
+    sis: [...sis.values()],
+  };
 }
 
 /** Charge (ou recharge si le fichier a change) l'instantane. null si absent. */

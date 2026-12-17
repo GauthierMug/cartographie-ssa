@@ -5,6 +5,7 @@ import {
   mockGetAsset,
   mockItemLinks,
   mockGetConfigurationItem,
+  mockGetAssetComment,
 } from './mockData.js';
 
 /**
@@ -52,14 +53,16 @@ export const ARTICLE_MODELS = {
   cluster: `Cluster${NBSP}de${NBSP}virtualisation`,
   virtualServer: `Serveur${NBSP}virtuel`,
   application: 'Application',
+  instance: 'INSTANCE',
 };
 
 /**
- * Effectue un GET authentifie vers une URL OMEGA absolue et renvoie le JSON.
+ * Effectue un GET authentifie vers une URL OMEGA absolue et renvoie la reponse
+ * brute. Leve une erreur (avec le statut HTTP) si OMEGA ne repond pas 2xx.
  * @param {string} url URL absolue a appeler.
- * @returns {Promise<object>} corps JSON de la reponse.
+ * @returns {Promise<Response>}
  */
-async function omegaGet(url) {
+async function omegaFetch(url) {
   const res = await fetch(url, {
     method: 'GET',
     headers: {
@@ -78,7 +81,17 @@ async function omegaGet(url) {
     throw err;
   }
 
-  return res.json();
+  return res;
+}
+
+/** GET authentifie vers OMEGA, corps decode en JSON. */
+async function omegaGet(url) {
+  return (await omegaFetch(url)).json();
+}
+
+/** GET authentifie vers OMEGA, corps renvoye en texte brut. */
+async function omegaGetText(url) {
+  return (await omegaFetch(url)).text();
 }
 
 /**
@@ -248,3 +261,45 @@ export async function getConfigurationItem(assetId) {
   return omegaGet(url);
 }
 
+
+// ---------------------------------------------------------------------------
+// Commentaire d'un SI (champ COMMENT_ASSET)
+// ---------------------------------------------------------------------------
+
+/**
+ * Extrait le texte du commentaire d'une reponse OMEGA. Le format exact n'etant
+ * pas fige, on accepte : un objet JSON portant COMMENT_ASSET, une chaine JSON,
+ * ou du texte brut.
+ * @param {string} raw Corps de la reponse.
+ * @returns {string|null}
+ */
+function extractComment(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text) return null;
+  try {
+    const data = JSON.parse(text);
+    if (typeof data === 'string') return data;
+    if (data && typeof data === 'object') {
+      // Format OMEGA : { "HREF": ..., "COMMENT_ASSET": ..., "PARENT_HREF": ... }.
+      // Seul COMMENT_ASSET est lu : HREF et PARENT_HREF sont des liens, jamais un commentaire.
+      const key = Object.keys(data).find((k) => k.toUpperCase() === 'COMMENT_ASSET');
+      return key && data[key] != null ? String(data[key]) : null;
+    }
+    return null;
+  } catch {
+    return text; // pas du JSON : texte brut
+  }
+}
+
+/**
+ * Recupere le commentaire (COMMENT_ASSET) d'un configuration-item.
+ * A n'appeler que pour des SI : un appel par SI, fait lors du rafraichissement
+ * quotidien (jamais au survol).
+ * @param {string} assetId Identifiant du SI.
+ * @returns {Promise<string|null>} texte brut du commentaire, ou null si vide.
+ */
+export async function getAssetComment(assetId) {
+  if (config.omega.mock) return extractComment(mockGetAssetComment(assetId));
+  const url = `${config.omega.apiRoot}/configuration-items/${encodeURIComponent(assetId)}/comment_asset`;
+  return extractComment(await omegaGetText(url));
+}

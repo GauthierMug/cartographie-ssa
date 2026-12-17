@@ -81,6 +81,13 @@ assetsRouter.get(
 );
 
 assetsRouter.get(
+  '/instances',
+  wrap((_req, res) => {
+    res.json(listResponse(ARTICLE_MODELS.instance, store().snapshot.instances || {}));
+  })
+);
+
+assetsRouter.get(
   '/applications',
   wrap((_req, res) => {
     res.json(listResponse(ARTICLE_MODELS.application, store().snapshot.sis));
@@ -113,8 +120,8 @@ assetsRouter.get(
   '/:id',
   wrap((req, res) => {
     const id = String(req.params.id);
-    const { clusters, vms, sis } = store().snapshot;
-    const record = clusters[id] ?? vms[id] ?? sis[id];
+    const { clusters, vms, instances, sis } = store().snapshot;
+    const record = clusters[id] ?? vms[id] ?? instances?.[id] ?? sis[id];
     if (!record) {
       const err = new Error(`Asset ${id} introuvable.`);
       err.status = 404;

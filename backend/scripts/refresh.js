@@ -24,7 +24,7 @@ try {
   const { counts, calls, errors, durationMs } = snapshot.meta;
   log(
     `[refresh] Termine en ${Math.round(durationMs / 1000)} s : ` +
-      `${counts.clusters} clusters, ${counts.vms} VMs, ${counts.sis} SI ` +
+      `${counts.clusters} clusters, ${counts.vms} VMs, ${counts.instances} instances, ${counts.sis} SI ` +
       `(${calls} appels, ${errors} erreurs).`
   );
   log(`[refresh] Instantane ecrit : ${config.snapshot.path}`);

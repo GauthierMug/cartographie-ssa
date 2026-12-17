@@ -132,8 +132,17 @@ footer{width:100%;margin:0 0 24px;padding:0 clamp(20px,4vw,64px);color:var(--mut
 /* --- Schema horizontal de la chaine d'hebergement (vue SI) --- */
 .chain{margin-top:24px;padding:18px 18px 8px;background:var(--card);border:1px solid #e7ebf1;border-radius:12px}
 .chain-title{margin:0 0 16px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
-.chain-row{display:flex;align-items:stretch;justify-content:center;gap:4px;flex-wrap:wrap;margin-bottom:14px}
-.chain-row:last-child{margin-bottom:6px}
+/* Arbre SI -> Instance -> Cluster(s) -> VMs : chaque objet une fois, fleches en SVG. */
+/* overflow-x:auto rogne aussi verticalement : la marge interieure laisse la place
+   au soulevement (-2px) et a l'ombre des carres au survol. */
+.chain-scroll{overflow-x:auto;padding:8px 10px 18px}
+.chain-tree{position:relative;display:flex;align-items:center;gap:56px;width:max-content;margin:0 auto}
+.chain-links{position:absolute;inset:0;pointer-events:none;overflow:visible}
+.chain-tree .chain-node{position:relative;z-index:1;width:170px;min-width:0;max-width:none}
+.chain-insts,.chain-clusters{display:flex;flex-direction:column;gap:22px}
+.chain-inst-group{display:flex;align-items:center;gap:56px}
+.chain-group{display:flex;align-items:center;gap:56px}
+.chain-vms{display:flex;flex-direction:column;gap:12px}
 .chain-node{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:140px;max-width:180px;padding:14px 12px;background:var(--card);border:1.5px solid #e7ebf1;border-radius:12px;cursor:pointer;font:inherit;text-align:center;transition:.14s}
 .chain-node:hover{border-color:var(--red);transform:translateY(-2px);box-shadow:0 6px 16px rgba(20,30,60,.1)}
 .chain-node:focus-visible{outline:2px solid var(--red);outline-offset:2px}
@@ -145,14 +154,12 @@ footer{width:100%;margin:0 0 24px;padding:0 clamp(20px,4vw,64px);color:var(--mut
 .chain-cluster .chain-ico{color:#2f9e6e;background:#e7f4ee}
 .chain-vm .chain-ico{color:var(--navy);background:#eef1f8}
 .chain-si .chain-ico{color:var(--red);background:#fbeef1}
+.chain-instance .chain-ico{color:#b7791f;background:#fdf3e1}
 .chain-label{font-weight:700;font-size:13.5px;color:var(--text);word-break:break-word}
 .chain-sub{font-size:11.5px;color:var(--muted)}
-.chain-arrow{width:40px;height:24px;align-self:center;color:var(--navy);flex:none}
-.chain-arrow line,.chain-arrow polyline{stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
 @media (max-width:560px){
-  .chain-row{flex-direction:column;align-items:center}
-  .chain-arrow{transform:rotate(90deg)}
-  .chain-node{width:100%;max-width:260px}
+  .chain-tree,.chain-group,.chain-inst-group{gap:36px}
+  .chain-tree .chain-node{width:140px}
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) .chain{border-color:#2a3040}
@@ -160,20 +167,30 @@ footer{width:100%;margin:0 0 24px;padding:0 clamp(20px,4vw,64px);color:var(--mut
   :root:not([data-theme="light"]) .chain-ico{background:#242a38}
   :root:not([data-theme="light"]) .chain-cluster .chain-ico{background:#1e3329}
   :root:not([data-theme="light"]) .chain-si .chain-ico{background:#3a2530}
+  :root:not([data-theme="light"]) .chain-instance .chain-ico{background:#3a3020}
 }
+
+/* --- Fiches des VMs regroupees par instance (pages cluster) --- */
+.vm-inst-group{margin-top:16px}
+.vm-inst-group:first-child{margin-top:0}
+.vm-inst-title{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:14px;color:var(--text)}
+.vm-inst-title .chain-ico{width:32px;height:32px;border-radius:8px;flex:none}
+.vm-inst-title .chain-ico svg{width:18px;height:18px}
+.vm-inst-title .vmn{margin-left:auto}
 
 /* --- Bouton d'acces a la vue d'ensemble --- */
 .overview-btn{display:inline-flex;align-items:center;gap:9px;font:inherit;font-size:13.5px;font-weight:700;color:var(--navy);background:var(--card);border:1.5px solid #d7dde6;border-radius:8px;padding:9px 16px;cursor:pointer;margin:4px 0 8px;transition:.14s}
 .overview-ico{flex:none;width:20px;height:20px;display:block}
 .overview-btn:hover{border-color:var(--red);color:var(--red)}
 
-/* --- Vue d'ensemble : 3 colonnes + calque de liens --- */
+/* --- Vue d'ensemble : 4 colonnes + calque de liens --- */
 .ov-wrap{position:relative;margin-top:14px}
 .ov-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
-.ov-link{fill:none;stroke:#b9c4d8;stroke-width:1.6}
-.ov-grid{position:relative;z-index:1;display:grid;grid-template-columns:repeat(3,1fr);gap:48px;align-items:start}
+.ov-link{fill:none;stroke:#9aa8c2;stroke-width:1;stroke-linejoin:miter;stroke-linecap:square;shape-rendering:crispEdges}
+.ov-arrow{fill:#9aa8c2;stroke:none}
+.ov-grid{position:relative;z-index:1;display:grid;grid-template-columns:repeat(4,1fr);gap:36px;align-items:start}
 .ov-col{display:flex;flex-direction:column;gap:14px}
-/* Colonnes a positionnement absolu (Clusters, VMs) : centrees par JS. */
+/* Colonnes a positionnement absolu (Instances, Clusters, VMs) : centrees par JS. */
 .ov-col-abs{position:relative;display:block}
 .ov-col-abs .ov-node{position:absolute;left:0;right:0}
 .ov-col-abs .ov-col-head{position:static}
@@ -192,7 +209,8 @@ footer{width:100%;margin:0 0 24px;padding:0 clamp(20px,4vw,64px);color:var(--mut
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) .overview-btn{background:#1b1f28;border-color:#2a3040;color:#cfd9ea}
   :root:not([data-theme="light"]) .ov-node{border-color:#2a3040}
-  :root:not([data-theme="light"]) .ov-link{stroke:#3a4256}
+  :root:not([data-theme="light"]) .ov-link{stroke:#55607a}
+  :root:not([data-theme="light"]) .ov-arrow{fill:#55607a}
 }
 
 /* --- En-tete charte de l'Etat (DSFR) : index-si.html uniquement --- */
@@ -296,4 +314,12 @@ footer{width:100%;margin:0 0 24px;padding:0 clamp(20px,4vw,64px);color:var(--mut
   :root:not([data-theme="light"]) .si-filter-panel{background:#1b1f28;border-color:#2a3040}
   :root:not([data-theme="light"]) .si-zone-opt:hover{background:#242a38}
   :root:not([data-theme="light"]) .si-zone-reset{border-color:#2a3040}
+}
+
+/* --- Encart de commentaire au survol d'un SI (vue par SI) --- */
+.si-tooltip{position:fixed;z-index:50;box-sizing:border-box;width:max-content;max-width:min(420px,calc(100vw - 16px));max-height:18em;overflow:hidden;padding:10px 12px;background:var(--card);color:var(--text);border:1px solid #d7dde6;border-radius:10px;box-shadow:0 8px 24px rgba(20,30,60,.18);pointer-events:none}
+.si-tooltip-title{margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.si-tooltip-body{font-size:13.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .si-tooltip{border-color:#2a3040;box-shadow:0 8px 24px rgba(0,0,0,.5)}
 }

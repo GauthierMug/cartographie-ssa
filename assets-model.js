@@ -61,9 +61,10 @@ function clean(value) {
  * Normalise un record OMEGA (detail d'asset) en un objet d'affichage selon
  * le type detecte. Chaque champ absent devient null (affiche « — » cote UI).
  * @param {object} record Record OMEGA (idealement le detail getAsset).
+ * @param {{name?: string}} [options] name : remplace le « Nom du SI » (SI uniquement).
  * @returns {{id:string|null, type:string, name:string|null, fields:Array<{label:string,value:string|null}>, raw:object}}
  */
-export function toDisplayModel(record) {
+export function toDisplayModel(record, { name: nameOverride } = {}) {
   const type = detectType(record);
   const name = clean(record?.NETWORK_IDENTIFIER);
   const fields = [];
@@ -71,7 +72,8 @@ export function toDisplayModel(record) {
   const push = (label, value) => fields.push({ label, value: clean(value) });
 
   if (type === ASSET_TYPE.SI) {
-    push('Nom du SI', record?.NETWORK_IDENTIFIER);
+    // « nameOverride » : nom de l'instance, affiche a la place du nom du SI.
+    push('Nom du SI', nameOverride ?? record?.NETWORK_IDENTIFIER);
     push('Type de SI', record?.E_TYPE);
     push('Perimetre', record?.E_APP_ROLE);
     push('Zone fonctionnelle', record?.JENKINS_FIELD_2);

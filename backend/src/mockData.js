@@ -19,6 +19,7 @@ const ARTICLE_MODELS = {
   cluster: 'Cluster\u00A0de\u00A0virtualisation',
   virtualServer: 'Serveur\u00A0virtuel',
   application: 'Application',
+  instance: 'INSTANCE',
 };
 
 // --- Fabriques d'assets (format OMEGA) ------------------------------------
@@ -104,26 +105,66 @@ function si({ id, name, type, role, editeur, users, zone, dept }) {
  * Plages d'ASSET_ID par HIA (pour rester lisible et sans collision) :
  *   Begin 1xxx, Percy 2xxx, Sainte-Anne 3xxx, Laveran 4xxx,
  *   Legouest 5xxx, Clermont-Tonnerre 6xxx, Robert Picque 7xxx.
- * Dans chaque plage : clusters x0xx, VMs x1xx, SI x2xx.
+ * Dans chaque plage : clusters x0xx, VMs x1xx, instances x3xx.
+ *
+ * Chaine d'hebergement (relations OMEGA) :
+ *   Cluster --FAIT TOURNER--> VM --HEBERGE--> Instance --INSTANCIE PAR--> SI
+ * L'etablissement d'une instance est donne par son DEPARTMENT_PATH :
+ *   HIA : DSINS/SIT/DIE/<nom du HIA>      Datacenter : DSINS/DATACENTER/<nom>
  * ------------------------------------------------------------------------ */
 
 /* Catalogue de SI. IMPORTANT : un SI a UN SEUL ASSET_ID global, partage par
- * tous les sites. La presence multi-sites se deduit de ses VMs (chacune sur un
- * cluster d'un site donne), pas d'un asset SI par site. */
+ * tous les sites. La presence multi-sites se deduit de ses INSTANCES (chacune
+ * situee dans un etablissement), pas d'un asset SI par site. */
 const SI_CATALOG = {
   // « zone » = Zone fonctionnelle (JENKINS_FIELD_2). Valeurs fictives ; « Téléphonie IP »
   // n'en a volontairement pas, pour tester le cas « non renseignee ».
-  'SIN-S': { id: '40001', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel A', users: 'Praticiens, secrétariat médical', zone: 'ZF_Santé' },
-  HOPSIIA: { id: '40002', type: 'SI métier', role: 'National — SSA', editeur: 'Industriel B', users: 'Personnel hospitalier', zone: 'ZF_Santé' },
-  PACS: { id: '40003', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel C', zone: 'ZF_Santé' },
-  'ERP RH': { id: '40004', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel D', users: 'Service RH', zone: 'ZF_Logistique' },
-  'GAP-Log': { id: '40005', type: 'SI technique', role: 'Local — HIA', editeur: 'Industriel E', zone: 'ZF_Logistique' },
-  'Messagerie sécurisée': { id: '40006', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel F', users: 'Ensemble des agents', zone: "ZF_Socle d'infostructure" },
+  // « comment » = contenu fictif du champ COMMENT_ASSET (exerce aussi le nettoyage du HTML).
+  'SIN-S': { id: '40001', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel A', users: 'Praticiens, secrétariat médical', zone: 'ZF_Santé', comment: 'Système d\'information de soins du SSA.\nContact fonctionnel : bureau SIN-S.' },
+  HOPSIIA: { id: '40002', type: 'SI métier', role: 'National — SSA', editeur: 'Industriel B', users: 'Personnel hospitalier', zone: 'ZF_Santé', comment: 'Dossier patient hospitalier. Hébergé sur deux sites en production et un en qualification.' },
+  PACS: { id: '40003', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel C', zone: 'ZF_Santé', comment: '<p>Archivage et diffusion des <b>images médicales</b>.</p><p>Astreinte : voir la fiche d\'exploitation.<br>Données volumineuses &amp; sensibles.</p>' },
+  'ERP RH': { id: '40004', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel D', users: 'Service RH', zone: 'ZF_Logistique', comment: 'Gestion des ressources humaines du SSA : dossiers du personnel, absences et paie.' },
+  'GAP-Log': { id: '40005', type: 'SI technique', role: 'Local — HIA', editeur: 'Industriel E', zone: 'ZF_Logistique', comment: 'Gestion des approvisionnements et des stocks de l\'établissement.\nMise à jour des données chaque nuit.' },
+  'Messagerie sécurisée': { id: '40006', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel F', users: 'Ensemble des agents', zone: "ZF_Socle d'infostructure", comment: 'Messagerie sécurisée de l\'ensemble des agents.\nService critique : disponibilité 24 h/24.' },
   'Téléphonie IP': { id: '40007', type: 'SI technique', role: 'Local — HIA', editeur: 'Industriel G' },
 };
 
 // ASSET_ID global d'un SI a partir de son nom.
 const siId = (name) => (SI_CATALOG[name] && SI_CATALOG[name].id) || `SI-${name}`;
+
+/** Instance d'application (ARTICLE_MODEL « INSTANCE ») : un SI tel qu'il tourne sur un site. */
+function instance({ id, name, dept }) {
+  return {
+    HREF: `mock://assets/${id}`,
+    ASSET_ID: id,
+    ASSET_LABEL: '',
+    ASSET_TAG: 'INSTANCE',
+    NETWORK_IDENTIFIER: name,
+    ENTRY_DATE: '2023-01-01',
+    LAST_UPDATE: '2026-10-01',
+    INSTALLATION_DATE: '2023-01-01',
+    PURCHASE_DATE: '',
+    SERIAL_NUMBER: ' -',
+    DEPARTMENT_PATH: dept,
+    DEPARTMENT: { DEPARTMENT_PATH: dept, DEPARTMENT_ID: '5' },
+    CATALOG_ASSET: {
+      ARTICLE_MODEL: ARTICLE_MODELS.instance,
+      CATALOG_ID: '12',
+      UN_CLASSIFICATION_PATH: 'ACTIFS VIRTUELS/INSTANCE',
+    },
+  };
+}
+
+/**
+ * DEPARTMENT_PATH d'une instance a partir de celui du site :
+ *   HIA        : DSINS/SIT/DIE/<nom du HIA>
+ *   Datacenter : DSINS/DATACENTER/<nom du datacenter>
+ */
+function instanceDept(siteDept) {
+  const dc = siteDept.match(/DATACENTER (\w+)$/);
+  if (dc) return `DSINS/DATACENTER/${dc[1]}`;
+  return siteDept.replace('DSINS/PORTION CENTRALE/', 'DSINS/SIT/DIE/');
+}
 
 /**
  * Construit les assets et relations d'un HIA.
@@ -133,12 +174,20 @@ const siId = (name) => (SI_CATALOG[name] && SI_CATALOG[name].id) || `SI-${name}`
  *   dept   : DEPARTMENT_PATH (doit contenir le mot-cle de rattachement)
  *   clusters : [{ suffix, name, platform, entry, update }]
  *   vms      : [{ suffix, name, os, entry, update, cluster }]  cluster = suffix du cluster parent
- *   sis      : [{ name, vm }]  vm = suffix de la VM parente ; name doit exister dans SI_CATALOG.
+ *   sis      : [{ name, vm, env? }]  une entree = UNE INSTANCE du SI « name », hebergee
+ *              par la VM de suffixe « vm » (ou par PLUSIEURS VM si « vm » est un
+ *              tableau : elles doivent toutes appartenir au MEME cluster). « env » (facultatif) distingue deux
+ *              instances d'un meme SI sur un meme site (ex. PROD, PREPROD, QUAL).
+ *              REGLE : toutes les instances d'un SI sur un site tournent sur des VMs
+ *              d'un MEME cluster.
  *              Le SI n'a PAS de suffix : son ASSET_ID est global (siId(name)).
+ *   duplicateSiLinks : (facultatif) l'instance renvoie deux fois le meme SI
+ *              (cas signale cote OMEGA) : le code doit dedoublonner.
  *
  * buildSite ne cree PAS les assets SI (ils sont globaux, voir SIS plus bas) :
- * il ne produit que clusters, VMs et les relations FAIT TOURNER vers l'ID
- * global du SI.
+ * il produit les clusters, VMs, instances et les relations
+ * FAIT TOURNER (cluster -> VM), HEBERGE (VM -> instance) et
+ * INSTANCIE PAR (instance -> ID global du SI).
  */
 function buildSite(def) {
   const clusters = def.clusters.map((c) =>
@@ -162,25 +211,39 @@ function buildSite(def) {
     })
   );
 
-  // Relations FAIT TOURNER : cluster -> VMs, puis VM -> SI (ID global du SI).
+  // Instances : une par entree de def.sis, situees dans l'etablissement (DEPARTMENT_PATH).
+  const siteDept = instanceDept(def.dept);
+  const siteInstances = def.sis.map((s, i) => ({
+    id: String(def.base + 300 + i),
+    name: `${s.name}-${def.code}${s.env ? `-${s.env}` : ''}`,
+    siName: s.name,
+    vms: [].concat(s.vm),
+  }));
+  const instances = siteInstances.map((x) => instance({ id: x.id, name: x.name, dept: siteDept }));
+
+  // Relations : cluster -FAIT TOURNER-> VM -HEBERGE-> instance -INSTANCIE PAR-> SI (ID global).
   const links = {};
   def.clusters.forEach((c) => {
     const parentId = String(def.base + c.suffix);
     links[parentId] = def.vms
       .filter((v) => v.cluster === c.suffix)
-      .map((v) => String(def.base + v.suffix));
+      .map((v) => ({ id: String(def.base + v.suffix), relation: 'FAIT TOURNER' }));
   });
   def.vms.forEach((v) => {
     const parentId = String(def.base + v.suffix);
-    links[parentId] = def.sis
-      .filter((s) => s.vm === v.suffix)
-      .map((s) => siId(s.name));
+    links[parentId] = siteInstances
+      .filter((x) => x.vms.includes(v.suffix))
+      .map((x) => ({ id: x.id, relation: 'HEBERGE' }));
+  });
+  siteInstances.forEach((x) => {
+    const siRef = { id: siId(x.siName), relation: 'INSTANCIE PAR' };
+    links[x.id] = def.duplicateSiLinks ? [siRef, { ...siRef }] : [siRef];
   });
 
   // Noms de SI references par ce site (pour savoir quels SI globaux creer).
   const siNames = [...new Set(def.sis.map((s) => s.name))];
 
-  return { clusters, vms, links, siNames };
+  return { clusters, vms, instances, links, siNames };
 }
 
 // Definitions des 7 HIA -----------------------------------------------------
@@ -190,6 +253,7 @@ const SITES = [
     base: 1000,
     code: 'BEG',
     dept: 'DSINS/PORTION CENTRALE/HIA BEGIN',
+    duplicateSiLinks: true,
     clusters: [
       { suffix: 1, name: 'CL-BEGIN-01', platform: 'VMware vSphere 8.0', entry: '2021-06-14', update: '2026-10-28' },
       { suffix: 2, name: 'CL-BEGIN-02', platform: 'VMware vSphere 7.0 U3', entry: '2020-03-02', update: '2026-09-15' },
@@ -200,10 +264,18 @@ const SITES = [
       { suffix: 103, name: 'VM-BEG-PACS-01', os: 'RHEL 9', entry: '2023-09-18', update: '2026-08-30', cluster: 1 },
       { suffix: 104, name: 'VM-BEG-GAP-01', os: 'RHEL 8', entry: '2021-11-04', update: '2026-07-11', cluster: 2 },
       { suffix: 105, name: 'VM-BEG-MSG-01', os: 'Windows Server 2019', entry: '2022-02-28', update: '2026-10-01', cluster: 2 },
+      // 2e VM de HOPSIIA-BEG : une meme instance tourne sur plusieurs VM du MEME cluster.
+      { suffix: 107, name: 'VM-BEG-HOP-02', os: 'Windows Server 2022', entry: '2023-05-18', update: '2026-10-22', cluster: 1 },
+      // VM de l'instance de PREPROD de SIN-S (meme cluster que la PROD).
+      { suffix: 108, name: 'VM-BEG-SINS-PP-01', os: 'Windows Server 2019', entry: '2024-02-12', update: '2026-10-20', cluster: 1 },
+      // VM sans instance : doit etre ignoree.
+      { suffix: 106, name: 'VM-BEG-ORPH-01', os: 'RHEL 8', entry: '2022-05-05', update: '2026-06-01', cluster: 2 },
     ],
     sis: [
-      { suffix: 201, name: 'SIN-S', vm: 101 },
-      { suffix: 202, name: 'HOPSIIA', vm: 102 },
+      // SIN-S a deux instances a Begin : PROD et PREPROD.
+      { suffix: 201, name: 'SIN-S', vm: 101, env: 'PROD' },
+      { suffix: 201, name: 'SIN-S', vm: 108, env: 'PREPROD' },
+      { suffix: 202, name: 'HOPSIIA', vm: [102, 107] },
       { suffix: 203, name: 'PACS', vm: 103 },
       { suffix: 204, name: 'GAP-Log', vm: 104 },
       { suffix: 205, name: 'Messagerie sécurisée', vm: 105 },
@@ -222,10 +294,17 @@ const SITES = [
       { suffix: 102, name: 'VM-PCY-HOP-01', os: 'Windows Server 2022', entry: '2023-02-14', update: '2026-09-28', cluster: 1 },
       { suffix: 103, name: 'VM-PCY-PACS-01', os: 'RHEL 9', entry: '2023-07-07', update: '2026-08-12', cluster: 2 },
       { suffix: 104, name: 'VM-PCY-ERP-01', os: 'Windows Server 2019', entry: '2021-05-30', update: '2026-07-22', cluster: 2 },
+      // SIN-S-PCY tourne sur 3 VM du cluster CL-PERCY-01.
+      { suffix: 105, name: 'VM-PCY-SINS-02', os: 'Windows Server 2019', entry: '2022-03-01', update: '2026-10-05', cluster: 1 },
+      { suffix: 106, name: 'VM-PCY-SINS-03', os: 'Windows Server 2019', entry: '2022-03-01', update: '2026-10-05', cluster: 1 },
+      // VM de l'instance de PREPROD de HOPSIIA (meme cluster que la PROD).
+      { suffix: 107, name: 'VM-PCY-HOP-PP-01', os: 'Windows Server 2022', entry: '2024-04-02', update: '2026-09-28', cluster: 1 },
     ],
     sis: [
-      { suffix: 201, name: 'SIN-S', vm: 101 },
-      { suffix: 202, name: 'HOPSIIA', vm: 102 },
+      { suffix: 201, name: 'SIN-S', vm: [101, 105, 106] },
+      // HOPSIIA a deux instances a Percy : PROD et PREPROD.
+      { suffix: 202, name: 'HOPSIIA', vm: 102, env: 'PROD' },
+      { suffix: 202, name: 'HOPSIIA', vm: 107, env: 'PREPROD' },
       { suffix: 203, name: 'PACS', vm: 103 },
       { suffix: 204, name: 'ERP RH', vm: 104 },
     ],
@@ -316,10 +395,11 @@ const SITES = [
       { suffix: 102, name: 'VM-RPQ-HOP-01', os: 'Windows Server 2022', entry: '2023-01-27', update: '2026-09-09', cluster: 1 },
       { suffix: 103, name: 'VM-RPQ-PACS-01', os: 'RHEL 9', entry: '2023-11-11', update: '2026-08-17', cluster: 2 },
       { suffix: 104, name: 'VM-RPQ-GAP-01', os: 'RHEL 8', entry: '2021-09-19', update: '2026-06-24', cluster: 2 },
+      { suffix: 105, name: 'VM-RPQ-HOP-02', os: 'Windows Server 2022', entry: '2023-01-27', update: '2026-09-09', cluster: 1 },
     ],
     sis: [
       { suffix: 201, name: 'SIN-S', vm: 101 },
-      { suffix: 202, name: 'HOPSIIA', vm: 102 },
+      { suffix: 202, name: 'HOPSIIA', vm: [102, 105] },
       { suffix: 203, name: 'PACS', vm: 103 },
       { suffix: 204, name: 'GAP-Log', vm: 104 },
     ],
@@ -338,9 +418,13 @@ const SITES = [
       { suffix: 102, name: 'VM-DC1-ERP-01', os: 'Windows Server 2019', entry: '2022-03-15', update: '2026-10-18', cluster: 1 },
       { suffix: 103, name: 'VM-DC1-MSG-01', os: 'RHEL 9', entry: '2023-04-20', update: '2026-09-30', cluster: 2 },
       { suffix: 104, name: 'VM-DC1-SINS-01', os: 'Windows Server 2019', entry: '2022-07-07', update: '2026-10-11', cluster: 2 },
+      // HOPSIIA-DC1 tourne sur 4 VM du cluster CL-DC1-PROD-01.
+      { suffix: 105, name: 'VM-DC1-HOP-02', os: 'Windows Server 2022', entry: '2022-01-10', update: '2026-10-20', cluster: 1 },
+      { suffix: 106, name: 'VM-DC1-HOP-03', os: 'Windows Server 2022', entry: '2022-01-10', update: '2026-10-20', cluster: 1 },
+      { suffix: 107, name: 'VM-DC1-HOP-04', os: 'Windows Server 2022', entry: '2022-01-10', update: '2026-10-20', cluster: 1 },
     ],
     sis: [
-      { suffix: 201, name: 'HOPSIIA', vm: 101 },
+      { suffix: 201, name: 'HOPSIIA', vm: [101, 105, 106, 107] },
       { suffix: 202, name: 'ERP RH', vm: 102 },
       { suffix: 203, name: 'Messagerie sécurisée', vm: 103 },
       { suffix: 204, name: 'SIN-S', vm: 104 },
@@ -352,18 +436,20 @@ const SITES = [
     dept: 'DSINS/HEBERGEMENT/DATACENTER DC2',
     clusters: [
       { suffix: 1, name: 'CL-DC2-PROD-01', platform: 'VMware vSphere 8.0', entry: '2021-05-12', update: '2026-10-22' },
+      // Second cluster de DC2 : n'heberge aucun SI (ignore par l'application).
       { suffix: 2, name: 'CL-DC2-QUAL-01', platform: 'VMware vSphere 7.0 U3', entry: '2020-10-05', update: '2026-08-14' },
     ],
     vms: [
       { suffix: 101, name: 'VM-DC2-HOP-01', os: 'Windows Server 2022', entry: '2022-02-18', update: '2026-10-09', cluster: 1 },
       { suffix: 102, name: 'VM-DC2-PACS-01', os: 'RHEL 9', entry: '2023-06-01', update: '2026-09-15', cluster: 1 },
-      { suffix: 103, name: 'VM-DC2-HOP-QUAL-01', os: 'Windows Server 2022', entry: '2023-09-10', update: '2026-07-20', cluster: 2 },
+      { suffix: 103, name: 'VM-DC2-HOP-QUAL-01', os: 'Windows Server 2022', entry: '2023-09-10', update: '2026-07-20', cluster: 1 },
     ],
     sis: [
-      { suffix: 201, name: 'HOPSIIA', vm: 101 },
+      { suffix: 201, name: 'HOPSIIA', vm: 101, env: 'PROD' },
       { suffix: 202, name: 'PACS', vm: 102 },
-      // HOPSIIA (qualification) sur un second cluster : SI porte par 2 clusters.
-      { suffix: 201, name: 'HOPSIIA', vm: 103 },
+      // HOPSIIA a deux instances a DC2 (PROD et QUAL), sur le MEME cluster :
+      // toutes les instances d'un SI tournent sur le meme cluster d'un etablissement.
+      { suffix: 201, name: 'HOPSIIA', vm: 103, env: 'QUAL' },
     ],
   },
   {
@@ -389,15 +475,17 @@ const SITES = [
 const CLUSTERS = [];
 const VMS = [];
 const SIS = [];
+const INSTANCES = [];
 const LINKS = {};
 
 // Noms de SI references par au moins un site (pour creer les SI globaux).
 const referencedSiNames = new Set();
 
 SITES.forEach((def) => {
-  const { clusters, vms, links, siNames } = buildSite(def);
+  const { clusters, vms, instances, links, siNames } = buildSite(def);
   CLUSTERS.push(...clusters);
   VMS.push(...vms);
+  INSTANCES.push(...instances);
   Object.assign(LINKS, links);
   siNames.forEach((n) => referencedSiNames.add(n));
 });
@@ -422,9 +510,23 @@ referencedSiNames.forEach((name) => {
   );
 });
 
+// --- Cas limites (doivent etre ignores par l'application) -----------------
+// Instance sans SI, hebergee par une VM de Begin.
+INSTANCES.push(instance({ id: '1390', name: 'ORPHELINE-BEG', dept: 'DSINS/SIT/DIE/HIA BEGIN' }));
+LINKS['1101'].push({ id: '1390', relation: 'HEBERGE' });
+// Instance hors des sites de la carte.
+INSTANCES.push(instance({ id: '1391', name: 'HOPSIIA-INCONNU', dept: 'DSINS/SIT/DIE/HIA INCONNU' }));
+LINKS['1102'].push({ id: '1391', relation: 'HEBERGE' });
+LINKS['1391'] = [{ id: siId('HOPSIIA'), relation: 'INSTANCIE PAR' }];
+// Instance liee a un SI mais sans VM.
+INSTANCES.push(instance({ id: '1392', name: 'PACS-SANS-VM', dept: 'DSINS/SIT/DIE/HIA BEGIN' }));
+LINKS['1392'] = [{ id: siId('PACS'), relation: 'INSTANCIE PAR' }];
+// SI sans aucune instance.
+SIS.push(si({ id: '40099', name: 'Archives (sans instance)', type: 'SI métier', role: 'National — SSA', editeur: 'Industriel H', dept: SI_DEPT }));
+
 // Index global par ASSET_ID pour le detail et la construction des liens.
 const BY_ID = new Map();
-[...CLUSTERS, ...VMS, ...SIS].forEach((a) => BY_ID.set(a.ASSET_ID, a));
+[...CLUSTERS, ...VMS, ...INSTANCES, ...SIS].forEach((a) => BY_ID.set(a.ASSET_ID, a));
 
 // --- API interne consommee par omegaClient en mode mock -------------------
 
@@ -434,12 +536,27 @@ export function mockListByArticleModel(articleModel) {
   if (norm === 'cluster de virtualisation') return CLUSTERS;
   if (norm === 'serveur virtuel') return VMS;
   if (norm === 'application') return SIS;
+  if (norm === 'instance') return INSTANCES;
   return [];
 }
 
 /** Detail d'un asset. Renvoie null si inconnu. */
 export function mockGetAsset(assetId) {
   return BY_ID.get(String(assetId)) || null;
+}
+
+/**
+ * Reponse brute (JSON sous forme de texte) de .../configuration-items/{id}/comment_asset
+ * pour un SI. COMMENT_ASSET est vide si le SI n'a pas de commentaire.
+ */
+export function mockGetAssetComment(assetId) {
+  const meta = Object.values(SI_CATALOG).find((m) => m.id === String(assetId));
+  // Meme structure que la vraie reponse OMEGA : HREF, COMMENT_ASSET, PARENT_HREF.
+  return JSON.stringify({
+    HREF: `mock://configuration-items/${assetId}/comment_asset`,
+    COMMENT_ASSET: meta?.comment ?? '',
+    PARENT_HREF: `mock://configuration-items/${assetId}`,
+  });
 }
 
 /** Configuration-item d'un asset (meme ID que l'asset). Renvoie null si inconnu. */
@@ -450,7 +567,8 @@ export function mockGetConfigurationItem(assetId) {
 /** Enregistrements item-links (format OMEGA) ou l'asset est le PARENT_CI. */
 export function mockItemLinks(assetId) {
   const id = String(assetId);
-  const childIds = LINKS[id] || [];
+  const childLinks = LINKS[id] || [];
+  const RELATION_IDS = { 'FAIT TOURNER': '263', HEBERGE: '264', 'INSTANCIE PAR': '265' };
   const parent = BY_ID.get(id);
   const summary = (a) =>
     a
@@ -465,14 +583,14 @@ export function mockItemLinks(assetId) {
         }
       : { ASSET_ID: id };
 
-  return childIds.map((childId) => ({
+  return childLinks.map(({ id: childId, relation }) => ({
     HREF: `mock://configuration-items/${childId}`,
     BLOCKING: '',
     CHILD_CI_ID: childId,
     PARENT_CI_ID: id,
     PARENT_HREF: `mock://configuration-items/${id}`,
-    RELATION_TYPE_ID: '263',
-    RELATION_TYPE: { REFERENCE_FR: 'FAIT TOURNER', REFERENCE_ID: '263' },
+    RELATION_TYPE_ID: RELATION_IDS[relation],
+    RELATION_TYPE: { REFERENCE_FR: relation, REFERENCE_ID: RELATION_IDS[relation] },
     PARENT_CI: summary(parent),
     CHILD_CI: summary(BY_ID.get(childId)),
     USER_CHILD_CI: {},
