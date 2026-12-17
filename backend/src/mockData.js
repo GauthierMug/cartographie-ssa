@@ -127,6 +127,14 @@ const SI_CATALOG = {
   'GAP-Log': { id: '40005', type: 'SI technique', role: 'Local — HIA', editeur: 'Industriel E', zone: 'ZF_Logistique', comment: 'Gestion des approvisionnements et des stocks de l\'établissement.\nMise à jour des données chaque nuit.' },
   'Messagerie sécurisée': { id: '40006', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel F', users: 'Ensemble des agents', zone: "ZF_Socle d'infostructure", comment: 'Messagerie sécurisée de l\'ensemble des agents.\nService critique : disponibilité 24 h/24.' },
   'Téléphonie IP': { id: '40007', type: 'SI technique', role: 'Local — HIA', editeur: 'Industriel G' },
+  // --- SI supplementaires (enrichissement du POC, voir ENRICHISSEMENT plus bas) ---
+  'SIL-Labo': { id: '40008', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel H', users: 'Biologistes, techniciens de laboratoire', zone: 'ZF_Santé', comment: 'Système d\'information de laboratoire : demandes d\'analyses et résultats de biologie.' },
+  'Pharma-SSA': { id: '40009', type: 'SI métier', role: 'National — SSA', editeur: 'Industriel I', users: 'Pharmaciens, préparateurs', zone: 'ZF_Santé', comment: 'Gestion de la pharmacie : circuit du médicament, stocks et dispensation.' },
+  'RIS-Imagerie': { id: '40010', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel C', users: 'Manipulateurs radio, radiologues', zone: 'ZF_Santé', comment: 'Planification des examens d\'imagerie et comptes rendus, couplé au PACS.' },
+  'Annuaire AD': { id: '40011', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel J', users: 'Ensemble des agents', zone: "ZF_Socle d'infostructure", comment: 'Annuaire des comptes et des postes de travail.\nAuthentification de l\'ensemble des applications.' },
+  Supervision: { id: '40012', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel K', users: 'Équipes d\'exploitation', zone: "ZF_Socle d'infostructure", comment: 'Supervision des serveurs, du réseau et des applications.\nAlertes transmises à l\'astreinte.' },
+  'GED-Doc': { id: '40013', type: 'SI technique', role: 'National — SSA', editeur: 'Industriel L', zone: 'ZF_Logistique', comment: 'Gestion électronique des documents administratifs et des procédures qualité.' },
+  'Urgences-SAU': { id: '40014', type: 'SI métier', role: 'Local — HIA', editeur: 'Industriel M', users: 'Urgentistes, infirmiers d\'accueil', zone: 'ZF_Santé', comment: 'Dossier patient des urgences : accueil, tri et orientation des patients.' },
 };
 
 // ASSET_ID global d'un SI a partir de son nom.
@@ -318,12 +326,21 @@ const SITES = [
     ],
     vms: [
       { suffix: 101, name: 'VM-STA-SINS-01', os: 'Windows Server 2019', entry: '2022-06-01', update: '2026-10-09', cluster: 1 },
+      { suffix: 104, name: 'VM-STA-SINS-02', os: 'Windows Server 2019', entry: '2022-06-01', update: '2026-10-09', cluster: 1 },
+      { suffix: 105, name: 'VM-STA-SINS-03', os: 'Windows Server 2019', entry: '2022-06-01', update: '2026-10-09', cluster: 1 },
+      { suffix: 106, name: 'VM-STA-SINS-PP-01', os: 'Windows Server 2019', entry: '2024-01-15', update: '2026-10-09', cluster: 1 },
       { suffix: 102, name: 'VM-STA-HOP-01', os: 'Windows Server 2022', entry: '2023-04-19', update: '2026-09-20', cluster: 1 },
+      { suffix: 107, name: 'VM-STA-HOP-02', os: 'Windows Server 2022', entry: '2023-04-19', update: '2026-09-20', cluster: 1 },
+      { suffix: 108, name: 'VM-STA-HOP-QUAL-01', os: 'Windows Server 2022', entry: '2024-03-04', update: '2026-09-20', cluster: 1 },
       { suffix: 103, name: 'VM-STA-GAP-01', os: 'RHEL 8', entry: '2021-10-22', update: '2026-06-30', cluster: 1 },
     ],
     sis: [
-      { suffix: 201, name: 'SIN-S', vm: 101 },
-      { suffix: 202, name: 'HOPSIIA', vm: 102 },
+      // SIN-S : PROD (3 VMs) + PREPROD (1 VM).
+      { suffix: 201, name: 'SIN-S', vm: [101, 104, 105], env: 'PROD' },
+      { suffix: 201, name: 'SIN-S', vm: 106, env: 'PREPROD' },
+      // HOPSIIA : PROD (2 VMs) + QUAL (1 VM).
+      { suffix: 202, name: 'HOPSIIA', vm: [102, 107], env: 'PROD' },
+      { suffix: 202, name: 'HOPSIIA', vm: 108, env: 'QUAL' },
       { suffix: 203, name: 'GAP-Log', vm: 103 },
     ],
   },
@@ -333,16 +350,28 @@ const SITES = [
     dept: 'DSINS/PORTION CENTRALE/HIA LAVERAN',
     clusters: [
       { suffix: 1, name: 'CL-LAVERAN-01', platform: 'VMware vSphere 8.0', entry: '2021-08-03', update: '2026-10-12' },
+      { suffix: 2, name: 'CL-LAVERAN-02', platform: 'VMware vSphere 8.0', entry: '2023-02-20', update: '2026-10-12' },
     ],
     vms: [
       { suffix: 101, name: 'VM-LAV-SINS-01', os: 'Windows Server 2019', entry: '2022-02-11', update: '2026-10-02', cluster: 1 },
+      { suffix: 104, name: 'VM-LAV-SINS-02', os: 'Windows Server 2019', entry: '2022-02-11', update: '2026-10-02', cluster: 1 },
+      { suffix: 105, name: 'VM-LAV-SINS-PP-01', os: 'Windows Server 2019', entry: '2024-05-06', update: '2026-10-02', cluster: 1 },
       { suffix: 102, name: 'VM-LAV-HOP-01', os: 'Windows Server 2022', entry: '2023-06-25', update: '2026-09-11', cluster: 1 },
-      { suffix: 103, name: 'VM-LAV-PACS-01', os: 'RHEL 9', entry: '2023-10-01', update: '2026-08-05', cluster: 1 },
+      { suffix: 106, name: 'VM-LAV-HOP-02', os: 'Windows Server 2022', entry: '2023-06-25', update: '2026-09-11', cluster: 1 },
+      { suffix: 107, name: 'VM-LAV-HOP-03', os: 'Windows Server 2022', entry: '2023-06-25', update: '2026-09-11', cluster: 1 },
+      { suffix: 108, name: 'VM-LAV-HOP-04', os: 'Windows Server 2022', entry: '2023-06-25', update: '2026-09-11', cluster: 1 },
+      { suffix: 103, name: 'VM-LAV-PACS-01', os: 'RHEL 9', entry: '2023-10-01', update: '2026-08-05', cluster: 2 },
+      { suffix: 109, name: 'VM-LAV-PACS-PP-01', os: 'RHEL 9', entry: '2024-06-10', update: '2026-08-05', cluster: 2 },
     ],
     sis: [
-      { suffix: 201, name: 'SIN-S', vm: 101 },
-      { suffix: 202, name: 'HOPSIIA', vm: 102 },
-      { suffix: 203, name: 'PACS', vm: 103 },
+      // SIN-S : PROD (2 VMs) + PREPROD (1 VM).
+      { suffix: 201, name: 'SIN-S', vm: [101, 104], env: 'PROD' },
+      { suffix: 201, name: 'SIN-S', vm: 105, env: 'PREPROD' },
+      // HOPSIIA : une instance sur 4 VMs.
+      { suffix: 202, name: 'HOPSIIA', vm: [102, 106, 107, 108] },
+      // PACS : PROD + PREPROD sur le cluster CL-LAVERAN-02.
+      { suffix: 203, name: 'PACS', vm: 103, env: 'PROD' },
+      { suffix: 203, name: 'PACS', vm: 109, env: 'PREPROD' },
     ],
   },
   {
@@ -355,15 +384,27 @@ const SITES = [
     ],
     vms: [
       { suffix: 101, name: 'VM-LEG-SINS-01', os: 'Windows Server 2019', entry: '2022-01-25', update: '2026-10-07', cluster: 1 },
+      { suffix: 105, name: 'VM-LEG-SINS-02', os: 'Windows Server 2019', entry: '2022-01-25', update: '2026-10-07', cluster: 1 },
+      { suffix: 106, name: 'VM-LEG-SINS-PP-01', os: 'Windows Server 2019', entry: '2024-02-01', update: '2026-10-07', cluster: 1 },
       { suffix: 102, name: 'VM-LEG-HOP-01', os: 'Windows Server 2022', entry: '2023-03-30', update: '2026-09-18', cluster: 1 },
+      { suffix: 107, name: 'VM-LEG-HOP-02', os: 'Windows Server 2022', entry: '2023-03-30', update: '2026-09-18', cluster: 1 },
+      { suffix: 108, name: 'VM-LEG-HOP-03', os: 'Windows Server 2022', entry: '2023-03-30', update: '2026-09-18', cluster: 1 },
       { suffix: 103, name: 'VM-LEG-GAP-01', os: 'RHEL 8', entry: '2021-12-12', update: '2026-07-01', cluster: 2 },
+      { suffix: 109, name: 'VM-LEG-GAP-QUAL-01', os: 'RHEL 8', entry: '2024-04-15', update: '2026-07-01', cluster: 2 },
       { suffix: 104, name: 'VM-LEG-TEL-01', os: 'Windows Server 2019', entry: '2022-09-02', update: '2026-08-21', cluster: 2 },
+      { suffix: 110, name: 'VM-LEG-TEL-02', os: 'Windows Server 2019', entry: '2022-09-02', update: '2026-08-21', cluster: 2 },
     ],
     sis: [
-      { suffix: 201, name: 'SIN-S', vm: 101 },
-      { suffix: 202, name: 'HOPSIIA', vm: 102 },
-      { suffix: 203, name: 'GAP-Log', vm: 103 },
-      { suffix: 204, name: 'Téléphonie IP', vm: 104 },
+      // SIN-S : PROD (2 VMs) + PREPROD (1 VM).
+      { suffix: 201, name: 'SIN-S', vm: [101, 105], env: 'PROD' },
+      { suffix: 201, name: 'SIN-S', vm: 106, env: 'PREPROD' },
+      // HOPSIIA : une instance sur 3 VMs.
+      { suffix: 202, name: 'HOPSIIA', vm: [102, 107, 108] },
+      // GAP-Log : PROD + QUAL sur CL-LEGOUEST-02.
+      { suffix: 203, name: 'GAP-Log', vm: 103, env: 'PROD' },
+      { suffix: 203, name: 'GAP-Log', vm: 109, env: 'QUAL' },
+      // Telephonie IP : une instance sur 2 VMs.
+      { suffix: 204, name: 'Téléphonie IP', vm: [104, 110] },
     ],
   },
   {
@@ -372,14 +413,23 @@ const SITES = [
     dept: 'DSINS/PORTION CENTRALE/HIA CLERMONT-TONNERRE',
     clusters: [
       { suffix: 1, name: 'CL-CLERMONT-01', platform: 'VMware vSphere 8.0', entry: '2022-02-02', update: '2026-10-08' },
+      { suffix: 2, name: 'CL-CLERMONT-02', platform: 'VMware vSphere 8.0', entry: '2023-09-12', update: '2026-10-08' },
     ],
     vms: [
       { suffix: 101, name: 'VM-CLT-SINS-01', os: 'Windows Server 2019', entry: '2022-05-05', update: '2026-09-25', cluster: 1 },
-      { suffix: 102, name: 'VM-CLT-HOP-01', os: 'Windows Server 2022', entry: '2023-08-08', update: '2026-09-02', cluster: 1 },
+      { suffix: 103, name: 'VM-CLT-SINS-02', os: 'Windows Server 2019', entry: '2022-05-05', update: '2026-09-25', cluster: 1 },
+      { suffix: 104, name: 'VM-CLT-SINS-03', os: 'Windows Server 2019', entry: '2022-05-05', update: '2026-09-25', cluster: 1 },
+      { suffix: 105, name: 'VM-CLT-SINS-04', os: 'Windows Server 2019', entry: '2022-05-05', update: '2026-09-25', cluster: 1 },
+      { suffix: 102, name: 'VM-CLT-HOP-01', os: 'Windows Server 2022', entry: '2023-08-08', update: '2026-09-02', cluster: 2 },
+      { suffix: 106, name: 'VM-CLT-HOP-02', os: 'Windows Server 2022', entry: '2023-08-08', update: '2026-09-02', cluster: 2 },
+      { suffix: 107, name: 'VM-CLT-HOP-PP-01', os: 'Windows Server 2022', entry: '2024-07-01', update: '2026-09-02', cluster: 2 },
     ],
     sis: [
-      { suffix: 201, name: 'SIN-S', vm: 101 },
-      { suffix: 202, name: 'HOPSIIA', vm: 102 },
+      // SIN-S : une instance sur 4 VMs.
+      { suffix: 201, name: 'SIN-S', vm: [101, 103, 104, 105] },
+      // HOPSIIA : PROD (2 VMs) + PREPROD (1 VM) sur CL-CLERMONT-02.
+      { suffix: 202, name: 'HOPSIIA', vm: [102, 106], env: 'PROD' },
+      { suffix: 202, name: 'HOPSIIA', vm: 107, env: 'PREPROD' },
     ],
   },
   {
@@ -392,16 +442,29 @@ const SITES = [
     ],
     vms: [
       { suffix: 101, name: 'VM-RPQ-SINS-01', os: 'Windows Server 2019', entry: '2022-04-14', update: '2026-10-03', cluster: 1 },
+      { suffix: 106, name: 'VM-RPQ-SINS-02', os: 'Windows Server 2019', entry: '2022-04-14', update: '2026-10-03', cluster: 1 },
+      { suffix: 107, name: 'VM-RPQ-SINS-PP-01', os: 'Windows Server 2019', entry: '2024-01-22', update: '2026-10-03', cluster: 1 },
       { suffix: 102, name: 'VM-RPQ-HOP-01', os: 'Windows Server 2022', entry: '2023-01-27', update: '2026-09-09', cluster: 1 },
-      { suffix: 103, name: 'VM-RPQ-PACS-01', os: 'RHEL 9', entry: '2023-11-11', update: '2026-08-17', cluster: 2 },
-      { suffix: 104, name: 'VM-RPQ-GAP-01', os: 'RHEL 8', entry: '2021-09-19', update: '2026-06-24', cluster: 2 },
       { suffix: 105, name: 'VM-RPQ-HOP-02', os: 'Windows Server 2022', entry: '2023-01-27', update: '2026-09-09', cluster: 1 },
+      { suffix: 108, name: 'VM-RPQ-HOP-QUAL-01', os: 'Windows Server 2022', entry: '2024-03-18', update: '2026-09-09', cluster: 1 },
+      { suffix: 103, name: 'VM-RPQ-PACS-01', os: 'RHEL 9', entry: '2023-11-11', update: '2026-08-17', cluster: 2 },
+      { suffix: 109, name: 'VM-RPQ-PACS-02', os: 'RHEL 9', entry: '2023-11-11', update: '2026-08-17', cluster: 2 },
+      { suffix: 110, name: 'VM-RPQ-PACS-03', os: 'RHEL 9', entry: '2023-11-11', update: '2026-08-17', cluster: 2 },
+      { suffix: 104, name: 'VM-RPQ-GAP-01', os: 'RHEL 8', entry: '2021-09-19', update: '2026-06-24', cluster: 2 },
+      { suffix: 111, name: 'VM-RPQ-GAP-PP-01', os: 'RHEL 8', entry: '2024-05-27', update: '2026-06-24', cluster: 2 },
     ],
     sis: [
-      { suffix: 201, name: 'SIN-S', vm: 101 },
-      { suffix: 202, name: 'HOPSIIA', vm: [102, 105] },
-      { suffix: 203, name: 'PACS', vm: 103 },
-      { suffix: 204, name: 'GAP-Log', vm: 104 },
+      // SIN-S : PROD (2 VMs) + PREPROD (1 VM).
+      { suffix: 201, name: 'SIN-S', vm: [101, 106], env: 'PROD' },
+      { suffix: 201, name: 'SIN-S', vm: 107, env: 'PREPROD' },
+      // HOPSIIA : PROD (2 VMs) + QUAL (1 VM).
+      { suffix: 202, name: 'HOPSIIA', vm: [102, 105], env: 'PROD' },
+      { suffix: 202, name: 'HOPSIIA', vm: 108, env: 'QUAL' },
+      // PACS : une instance sur 3 VMs.
+      { suffix: 203, name: 'PACS', vm: [103, 109, 110] },
+      // GAP-Log : PROD + PREPROD sur CL-PICQUE-02.
+      { suffix: 204, name: 'GAP-Log', vm: 104, env: 'PROD' },
+      { suffix: 204, name: 'GAP-Log', vm: 111, env: 'PREPROD' },
     ],
   },
   // --- Datacenters (traites comme des etablissements) ---------------------
@@ -458,17 +521,111 @@ const SITES = [
     dept: 'DSINS/HEBERGEMENT/DATACENTER DC3',
     clusters: [
       { suffix: 1, name: 'CL-DC3-PROD-01', platform: 'VMware vSphere 8.0', entry: '2022-03-30', update: '2026-10-16' },
+      { suffix: 2, name: 'CL-DC3-PROD-02', platform: 'VMware vSphere 8.0', entry: '2023-05-15', update: '2026-10-16' },
     ],
     vms: [
       { suffix: 101, name: 'VM-DC3-SINS-01', os: 'Windows Server 2019', entry: '2022-08-22', update: '2026-10-04', cluster: 1 },
-      { suffix: 102, name: 'VM-DC3-TEL-01', os: 'Windows Server 2019', entry: '2023-01-12', update: '2026-09-01', cluster: 1 },
+      { suffix: 103, name: 'VM-DC3-SINS-02', os: 'Windows Server 2019', entry: '2022-08-22', update: '2026-10-04', cluster: 1 },
+      { suffix: 104, name: 'VM-DC3-SINS-03', os: 'Windows Server 2019', entry: '2022-08-22', update: '2026-10-04', cluster: 1 },
+      { suffix: 105, name: 'VM-DC3-SINS-PP-01', os: 'Windows Server 2019', entry: '2024-02-19', update: '2026-10-04', cluster: 1 },
+      { suffix: 102, name: 'VM-DC3-TEL-01', os: 'Windows Server 2019', entry: '2023-01-12', update: '2026-09-01', cluster: 2 },
+      { suffix: 107, name: 'VM-DC3-TEL-02', os: 'Windows Server 2019', entry: '2023-01-12', update: '2026-09-01', cluster: 2 },
+      { suffix: 106, name: 'VM-DC3-TEL-QUAL-01', os: 'Windows Server 2019', entry: '2024-04-08', update: '2026-09-01', cluster: 2 },
     ],
     sis: [
-      { suffix: 201, name: 'SIN-S', vm: 101 },
-      { suffix: 202, name: 'Téléphonie IP', vm: 102 },
+      // SIN-S : PROD (3 VMs) + PREPROD (1 VM).
+      { suffix: 201, name: 'SIN-S', vm: [101, 103, 104], env: 'PROD' },
+      { suffix: 201, name: 'SIN-S', vm: 105, env: 'PREPROD' },
+      // Telephonie IP : PROD (2 VMs) + QUAL (1 VM) sur CL-DC3-PROD-02.
+      { suffix: 202, name: 'Téléphonie IP', vm: [102, 107], env: 'PROD' },
+      { suffix: 202, name: 'Téléphonie IP', vm: 106, env: 'QUAL' },
     ],
   },
 ];
+
+// --- ENRICHISSEMENT : SI supplementaires repartis sur plusieurs sites -------
+// Chaque entree cree UNE instance d'un SI sur le site, et ses VMs (suffixes a
+// partir de 150, sans collision avec les VMs existantes). Regles respectees :
+// au plus 2 instances par SI et par site, au plus 4 VMs par instance, toutes les
+// instances d'un SI sur un site sur le MEME cluster (« cluster » = suffixe).
+//   { si, cluster, env?, vms: [tag, ...] }  -> VMs nommees VM-<code>-<tag>
+const ENRICHISSEMENT = {
+  BEG: [
+    { si: 'SIL-Labo', cluster: 1, env: 'PROD', vms: ['LAB-01', 'LAB-02'] },
+    { si: 'SIL-Labo', cluster: 1, env: 'PREPROD', vms: ['LAB-PP-01'] },
+    { si: 'Pharma-SSA', cluster: 2, vms: ['PHA-01'] },
+    { si: 'Supervision', cluster: 2, vms: ['SUP-01'] },
+    { si: 'Urgences-SAU', cluster: 1, env: 'PROD', vms: ['SAU-01', 'SAU-02'] },
+    { si: 'Urgences-SAU', cluster: 1, env: 'PREPROD', vms: ['SAU-PP-01'] },
+  ],
+  PCY: [
+    { si: 'SIL-Labo', cluster: 1, vms: ['LAB-01'] },
+    { si: 'RIS-Imagerie', cluster: 2, vms: ['RIS-01', 'RIS-02'] },
+    { si: 'GED-Doc', cluster: 2, vms: ['GED-01'] },
+    { si: 'Urgences-SAU', cluster: 1, vms: ['SAU-01'] },
+  ],
+  STA: [
+    { si: 'SIL-Labo', cluster: 1, vms: ['LAB-01'] },
+    { si: 'GED-Doc', cluster: 1, vms: ['GED-01', 'GED-02'] },
+    { si: 'Urgences-SAU', cluster: 1, vms: ['SAU-01'] },
+  ],
+  LAV: [
+    { si: 'SIL-Labo', cluster: 1, vms: ['LAB-01'] },
+    { si: 'RIS-Imagerie', cluster: 2, vms: ['RIS-01'] },
+  ],
+  LEG: [
+    { si: 'Pharma-SSA', cluster: 2, vms: ['PHA-01', 'PHA-02'] },
+    { si: 'Urgences-SAU', cluster: 1, vms: ['SAU-01'] },
+  ],
+  CLT: [
+    { si: 'Pharma-SSA', cluster: 1, vms: ['PHA-01'] },
+    { si: 'GED-Doc', cluster: 2, vms: ['GED-01'] },
+    { si: 'Urgences-SAU', cluster: 2, vms: ['SAU-01', 'SAU-02'] },
+  ],
+  RPQ: [
+    { si: 'SIL-Labo', cluster: 1, vms: ['LAB-01'] },
+    { si: 'RIS-Imagerie', cluster: 2, vms: ['RIS-01'] },
+    { si: 'Urgences-SAU', cluster: 1, vms: ['SAU-01', 'SAU-02'] },
+  ],
+  DC1: [
+    { si: 'Pharma-SSA', cluster: 1, env: 'PROD', vms: ['PHA-01', 'PHA-02'] },
+    { si: 'Pharma-SSA', cluster: 1, env: 'QUAL', vms: ['PHA-QUAL-01'] },
+    { si: 'Annuaire AD', cluster: 2, vms: ['AD-01', 'AD-02', 'AD-03'] },
+    { si: 'Supervision', cluster: 2, vms: ['SUP-01'] },
+  ],
+  DC2: [
+    { si: 'RIS-Imagerie', cluster: 1, vms: ['RIS-01'] },
+    { si: 'Annuaire AD', cluster: 1, vms: ['AD-01', 'AD-02'] },
+    { si: 'GED-Doc', cluster: 1, env: 'PROD', vms: ['GED-01'] },
+    { si: 'GED-Doc', cluster: 1, env: 'QUAL', vms: ['GED-QUAL-01'] },
+  ],
+  DC3: [
+    { si: 'Annuaire AD', cluster: 1, env: 'PROD', vms: ['AD-01', 'AD-02'] },
+    { si: 'Annuaire AD', cluster: 1, env: 'PREPROD', vms: ['AD-PP-01'] },
+    { si: 'Supervision', cluster: 2, vms: ['SUP-01', 'SUP-02'] },
+  ],
+};
+
+// Systeme d'exploitation fictif selon le type de VM.
+const OS_BY_TAG = { LAB: 'RHEL 9', PHA: 'Windows Server 2022', RIS: 'RHEL 9', AD: 'Windows Server 2022', SUP: 'RHEL 9', GED: 'Windows Server 2019', SAU: 'Windows Server 2022' };
+
+SITES.forEach((def) => {
+  let suffix = 150;
+  (ENRICHISSEMENT[def.code] || []).forEach((e) => {
+    const vmSuffixes = e.vms.map((tag) => {
+      def.vms.push({
+        suffix,
+        name: `VM-${def.code}-${tag}`,
+        os: OS_BY_TAG[tag.split('-')[0]] || 'RHEL 9',
+        entry: '2024-01-08',
+        update: '2026-10-15',
+        cluster: e.cluster,
+      });
+      return suffix++;
+    });
+    def.sis.push({ name: e.si, vm: vmSuffixes, ...(e.env ? { env: e.env } : {}) });
+  });
+});
 
 // --- Agregation de tous les sites -----------------------------------------
 

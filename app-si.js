@@ -242,7 +242,7 @@ async function openSi(hia, siEntry) {
       : `<div class="section-title" style="margin-top:22px">Cluster(s) hébergeant ce SI</div>` +
         `<div class="empty">Aucun cluster rattaché à ce SI.</div>`;
 
-    // Schema « Chaine d'hebergement » en arbre : SI -> Cluster -> Instance(s) -> VMs
+    // Schema « Chaine d'hebergement » en arbre : Cluster -> SI -> Instance(s) -> VMs
     // (chaque objet une seule fois ; une fleche par relation). Les instances d'un
     // SI sur un site sont sur un meme cluster ; une instance peut avoir plusieurs VMs.
     const chainGroups = clusterItems.map((c) => ({
@@ -472,9 +472,9 @@ const TREE_ICON = (() => {
 
 
 /**
- * Schema de la chaine d'hebergement en arbre : SI -> Cluster(s) -> Instance(s) -> VMs.
- * Chaque objet n'apparait qu'une fois ; une fleche par relation (SI -> son
- * cluster, cluster -> chacune de ses instances, instance -> chacune de ses VMs),
+ * Schema de la chaine d'hebergement en arbre : Cluster -> SI -> Instance(s) -> VMs.
+ * Chaque objet n'apparait qu'une fois ; une fleche par relation (cluster -> SI,
+ * SI -> chacune de ses instances, instance -> chacune de ses VMs),
  * tracees par drawChainLinks.
  * @param {{si, groups: Array<{cluster:{id,name},
  *          instances: Array<{id,name, vms:Array<{id,name}>}>}>}} p
@@ -489,33 +489,37 @@ function renderChainSchema({ si, groups }) {
 
   const siNode = node('si', si.name, "Système d'information", `data-kind="si" data-node="s"`);
 
-  // Un groupe par cluster : le cluster, puis ses instances, chacune suivie de ses VMs.
-  const groupHtml = groups
-    .map((g) => {
-      const clusterNode = node(
+  // Colonne 1 : le(s) cluster(s) du SI (un seul en pratique : toutes les instances
+  // d'un SI sur un site tournent sur le meme cluster).
+  const clusterNodes = groups
+    .map((g) =>
+      node(
         'cluster',
         g.cluster.name,
         'Cluster de virtualisation',
         `data-kind="cluster" data-id="${esc(g.cluster.id)}" data-name="${esc(g.cluster.name)}" data-node="c:${esc(g.cluster.id)}"`
-      );
-      const instGroups = g.instances
-        .map((inst) => {
-          const instNode = node('instance', inst.name, 'Instance', `data-kind="instance" data-node="i:${esc(inst.id)}"`);
-          const vmNodes = inst.vms
-            .map((vm) =>
-              node(
-                'vm',
-                vm.name,
-                'Machine virtuelle',
-                `data-kind="vm" data-id="${esc(vm.id)}" data-name="${esc(vm.name)}" data-cluster-id="${esc(g.cluster.id)}" data-node="v:${esc(vm.id)}"`
-              )
+      )
+    )
+    .join('');
+
+  // Colonnes 3 et 4 : chaque instance suivie de ses VMs.
+  const instGroups = groups
+    .flatMap((g) =>
+      g.instances.map((inst) => {
+        const instNode = node('instance', inst.name, 'Instance', `data-kind="instance" data-node="i:${esc(inst.id)}"`);
+        const vmNodes = inst.vms
+          .map((vm) =>
+            node(
+              'vm',
+              vm.name,
+              'Machine virtuelle',
+              `data-kind="vm" data-id="${esc(vm.id)}" data-name="${esc(vm.name)}" data-cluster-id="${esc(g.cluster.id)}" data-node="v:${esc(vm.id)}"`
             )
-            .join('');
-          return `<div class="chain-inst-group">${instNode}<div class="chain-vms">${vmNodes}</div></div>`;
-        })
-        .join('');
-      return `<div class="chain-group">${clusterNode}<div class="chain-insts">${instGroups}</div></div>`;
-    })
+          )
+          .join('');
+        return `<div class="chain-inst-group">${instNode}<div class="chain-vms">${vmNodes}</div></div>`;
+      })
+    )
     .join('');
 
   return (
@@ -523,8 +527,9 @@ function renderChainSchema({ si, groups }) {
     `<h5 class="chain-title">Chaîne d'hébergement</h5>` +
     `<div class="chain-scroll"><div class="chain-tree" id="chain-tree">` +
     `<svg class="chain-links" id="chain-links" aria-hidden="true"></svg>` +
+    (clusterNodes ? `<div class="chain-clusters">${clusterNodes}</div>` : '') +
     siNode +
-    (groupHtml ? `<div class="chain-clusters">${groupHtml}</div>` : '') +
+    (instGroups ? `<div class="chain-insts">${instGroups}</div>` : '') +
     `</div></div>` +
     `</div>`
   );
@@ -556,7 +561,7 @@ function linkSvg(a, b) {
   return `<path d="${d}" class="ov-link"/><path d="${head}" class="ov-arrow"/>`;
 }
 
-/** Trace les fleches du schema en arbre : SI -> cluster(s) -> instances -> VMs. */
+/** Trace les fleches du schema en arbre : cluster -> SI -> instances -> VMs. */
 function drawChainLinks() {
   const tree = $('chain-tree');
   const svg = $('chain-links');
@@ -575,16 +580,15 @@ function drawChainLinks() {
 
   const si = tree.querySelector('[data-node="s"]');
   let paths = '';
-  // SI -> chaque cluster ; cluster -> chacune de ses instances ; instance -> chacune de ses VMs.
-  tree.querySelectorAll('.chain-group').forEach((g) => {
-    const cl = g.querySelector(':scope > .chain-cluster');
-    paths += link(si, cl);
-    g.querySelectorAll('.chain-inst-group').forEach((ig) => {
-      const inst = ig.querySelector(':scope > .chain-instance');
-      paths += link(cl, inst);
-      ig.querySelectorAll('.chain-vm').forEach((vm) => {
-        paths += link(inst, vm);
-      });
+  // Cluster -> SI ; SI -> chacune de ses instances ; instance -> chacune de ses VMs.
+  tree.querySelectorAll('.chain-cluster').forEach((cl) => {
+    paths += link(cl, si);
+  });
+  tree.querySelectorAll('.chain-inst-group').forEach((ig) => {
+    const inst = ig.querySelector(':scope > .chain-instance');
+    paths += link(si, inst);
+    ig.querySelectorAll('.chain-vm').forEach((vm) => {
+      paths += link(inst, vm);
     });
   });
   svg.innerHTML = paths;
@@ -617,8 +621,8 @@ function wireChainSchema(context) {
 // --- Vue d'ensemble : rendu 4 colonnes + connecteurs SVG ------------------
 
 /**
- * Vue d'ensemble d'un site, en 4 colonnes : SI | Clusters | Instances | VMs.
- * Liens : SI -> Cluster, Cluster -> Instance, Instance -> VM.
+ * Vue d'ensemble d'un site, en 4 colonnes : Clusters | SI | Instances | VMs.
+ * Liens : Cluster -> SI, SI -> Instance, Instance -> VM.
  * Regles conservees : chaque objet n'apparait qu'une fois ; toutes les instances
  * d'un SI sur un site sont sur le meme cluster ; une instance peut tourner sur
  * plusieurs VMs (elle est alors centree sur elles) ; un SI peut avoir plusieurs
@@ -707,8 +711,8 @@ function renderOverview(hia, graph) {
     `<div class="ov-wrap ov-wrap-layout">` +
     `<svg class="ov-links" id="ov-links" aria-hidden="true"></svg>` +
     `<div class="ov-grid">` +
-    `<div class="ov-col" id="ov-col-si"><div class="ov-col-head">Systèmes d'information</div>${siCol}</div>` +
     `<div class="ov-col ov-col-abs" id="ov-col-cluster"><div class="ov-col-head">Clusters</div>${clusterCol}</div>` +
+    `<div class="ov-col" id="ov-col-si"><div class="ov-col-head">Systèmes d'information</div>${siCol}</div>` +
     `<div class="ov-col ov-col-abs" id="ov-col-instance"><div class="ov-col-head">Instances</div>${instCol}</div>` +
     `<div class="ov-col ov-col-abs" id="ov-col-vm"><div class="ov-col-head">Serveurs virtuels</div>${vmCol}</div>` +
     `</div></div>`;
@@ -724,8 +728,8 @@ function renderOverview(hia, graph) {
   };
   instMap.forEach((i) =>
     i.clusterIds.forEach((cid) => {
-      addEdge(`s:${i.siId}`, `c:${cid}`);
-      addEdge(`c:${cid}`, `i:${i.id}`);
+      addEdge(`c:${cid}`, `s:${i.siId}`);
+      addEdge(`s:${i.siId}`, `i:${i.id}`);
     })
   );
   vmMap.forEach((v) =>
@@ -745,11 +749,11 @@ function renderOverview(hia, graph) {
 }
 
 /**
- * Positionne les 4 colonnes (SI | Clusters | Instances | VMs) par « bandes de
+ * Positionne les 4 colonnes (Clusters | SI | Instances | VMs) par « bandes de
  * clusters » :
  *   - une bande par cluster, contenant ses SI, leurs instances et les VMs de
- *     celles-ci ; le cluster est centre sur sa bande ; les bandes ne se
- *     chevauchent pas ;
+ *     celles-ci ; le cluster est centre entre son premier et son dernier SI ;
+ *     les bandes ne se chevauchent pas ;
  *   - le creneau d'une instance a la hauteur de ses VMs empilees : l'instance
  *     est centree sur ses VMs (quel que soit leur nombre) ;
  *   - le creneau d'un SI regroupe ceux de ses instances : le SI est centre sur
